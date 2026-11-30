@@ -57,3 +57,13 @@ https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Preven
 https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy
 
 通常Chromeの架空データ画面で暗号化JSONのダウンロードを実施し、Downloads内の603バイトの実ファイルを確認した。ブラウザーからの復元ファイル選択は拡張のfile URL権限がなく停止。権限は勝手に拡大せず、UI復元完了とは扱わない。ダウンロード開始の表示だけで保存完了とはせず、ファイル存在を別途確認した。実データや本番の復旧訓練ではない。
+
+追加確認：通常Chromeが保存した架空データの暗号化JSONをNodeの同じWeb Crypto実装で復号し、バックアップ形式のJSONに戻ることを確認。ブラウザーのファイル選択・復元完了や実データのRTO/RPO確認の代替とはしない。
+
+### 最終CI結果（コード6b663df）
+
+- security-checks 46375924398: success。回帰テスト、ビルド、限定静的検査、npm audit、秘密検査、Gitleaksを実行。npm audit検出0。
+- CodeQL security-extended 46375924218: success。先のURL正規表現の指摘は修正済み、ブランチの未解決アラート0件を確認。
+- ZAP 46375924374: success。PASS65、FAIL0、WARN0、INFO3、IGNORE0。検査設定書式エラーのrun 46375284561は未実行失敗として残し、3列タブ形式へ修正して再実行した。fixtureのpassive検査の範囲を超えて安全性を保証しない。
+- 本番デプロイ、Google通知用認可、通知到達、GitHub専用認可/実更新/Cronは未実施。重要な通知と復旧手順等が未確認のため、厳格版依頼書「公開を止める条件」に従って停止。本人が認可できる新版の本番画面はまだ存在しない。
+- 次の段階は、残るASVS証拠・復旧手順/保管方針・費用/停止監視を整え、本人限定の認可・実到達検証へ進めること。実認可なしで長期無人運用可能とは報告しない。
