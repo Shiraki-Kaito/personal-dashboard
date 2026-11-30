@@ -1,7 +1,7 @@
 name: ZAP synthetic authenticated baseline
 on:
   push:
-    paths: ['src/**', 'public/**', 'scripts/security-fixture-server.mjs', '.github/workflows/zap-fixture.yml']
+    paths: ['src/**', 'public/**', 'scripts/security-fixture-server.mjs', 'security/zap-baseline.conf', 'package.json', 'package-lock.json', '.github/workflows/zap-fixture.yml']
   workflow_dispatch:
 permissions:
   contents: read
