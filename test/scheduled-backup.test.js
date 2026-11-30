@@ -1,0 +1,158 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawnSync} from 'node:child_process';
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {
+  runScheduledBackup,
+  scheduledBackupView,
+  sealScheduledBackup,
+  openScheduledBackup,
+} from "../src/scheduled-backup.js";
+const key = btoa("a".repeat(32));
+test('復号ツールは標準入力の鍵で復号し、既存出力を上書きしない',async()=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'dashboard-backup-cli-'));
+ try {
+  const value={version:3,ownerId:'fixture',scope:{},tasks:[],automation:{config:null,records:[]}};
+  const input=path.join(directory,'encrypted.json'),output=path.join(directory,'restored.json');
+  await writeFile(input,await sealScheduledBackup(value,key));
+  const execute=secret=>spawnSync(process.execPath,['scripts/open-scheduled-backup.mjs',input,output],{input:secret+'\n',encoding:'utf8'});
+  assert.notEqual(execute(btoa('b'.repeat(32))).status,0);
+  const result=execute(key);assert.equal(result.status,0);assert.equal((result.stdout+result.stderr).includes(key),false);
+  assert.deepEqual(JSON.parse(await readFile(output,'utf8')),value);
+  assert.notEqual(execute(key).status,0);
+ } finally {
+  assert.equal(path.dirname(directory),path.resolve(tmpdir()));
+  assert.ok(path.basename(directory).startsWith('dashboard-backup-cli-'));
+  await rm(directory,{recursive:true,force:true});
+ }
+});
+const snapshot = async () => ({ version: 3, title: "架空の個人情報" });
+function fixture() {
+  const values = new Map(),
+    objects = new Map();
+  let writes = 0;
+  const storage = {
+    get: async (k) => structuredClone(values.get(k)),
+    put: async (k, v) => values.set(k, structuredClone(v)),
+  };
+  const bucket = {
+    list: async () => ({
+      objects: [...objects.keys()].map((key) => ({ key })),
+      truncated: false,
+    }),
+    put: async (k, v) => {
+      writes++;
+      objects.set(k, v);
+    },
+    get: async (k) =>
+      objects.has(k)
+        ? { size: objects.get(k).length, text: async () => objects.get(k) }
+        : null,
+  };
+  return {
+    storage,
+    bucket,
+    objects,
+    writes: () => writes,
+    env: {
+      AUTOMATIC_BACKUP_ENABLED: "true",
+      BACKUP_BUCKET: bucket,
+      BACKUP_ENCRYPTION_KEY: key,
+    },
+  };
+}
+test("暗号化は復号可能で、毎回異なる暗号文・鍵違いと改変拒否", async () => {
+  const first = await sealScheduledBackup(await snapshot(), key),
+    second = await sealScheduledBackup(await snapshot(), key);
+  assert.notEqual(first, second);
+  assert.equal(first.includes("架空"), false);
+  assert.deepEqual(await openScheduledBackup(first, key), await snapshot());
+  await assert.rejects(openScheduledBackup(first, btoa("b".repeat(32))));
+  const changed = JSON.parse(first);
+  changed.ciphertext =
+    (changed.ciphertext[0] === "A" ? "B" : "A") + changed.ciphertext.slice(1);
+  await assert.rejects(openScheduledBackup(JSON.stringify(changed), key));
+  await assert.rejects(sealScheduledBackup({}, "invalid"));
+});
+test("6時間ごとの保存・12時間の鮮度判定・無効/ロックダウン時の停止", async () => {
+  const f = fixture(),
+    now = 1000000;
+  await runScheduledBackup(
+    { ...f.env, AUTOMATIC_BACKUP_ENABLED: "false" },
+    f.storage,
+    now,
+    snapshot,
+  );
+  await runScheduledBackup(
+    { ...f.env, SECURITY_LOCKDOWN: "true" },
+    f.storage,
+    now,
+    snapshot,
+  );
+  assert.equal(f.writes(), 0);
+  await runScheduledBackup(f.env, f.storage, now, snapshot);
+  await runScheduledBackup(f.env, f.storage, now + 5 * 3600000, snapshot);
+  assert.equal(f.writes(), 1);
+  assert.equal(
+    (await scheduledBackupView(f.env, f.storage, now + 12 * 3600000)).stale,
+    true,
+  );
+  await runScheduledBackup(f.env, f.storage, now + 6 * 3600000, snapshot);
+  assert.equal(f.writes(), 2);
+  const view = await scheduledBackupView(f.env, f.storage, now + 6 * 3600000);
+  assert.equal(view.error, null);
+  assert.equal(view.stale, false);
+  assert.equal(JSON.stringify(view).includes(key), false);
+});
+test("保存成功後の応答喪失は読戻しで回収し、取得失敗後も同じコピーを照合する", async () => {
+  const f = fixture(),
+    now = 1000000;
+  const put = f.bucket.put;
+  f.bucket.put = async (...args) => {
+    await put(...args);
+    throw Error("response lost");
+  };
+  const get = f.bucket.get;
+  f.bucket.get = async () => {
+    throw Error("read failed");
+  };
+  await runScheduledBackup(f.env, f.storage, now, snapshot);
+  assert.equal(
+    (await scheduledBackupView(f.env, f.storage, now)).pending,
+    true,
+  );
+  f.bucket.get = get;
+  await runScheduledBackup(f.env, f.storage, now + 3600000, snapshot);
+  assert.equal(f.writes(), 1);
+  assert.equal(
+    (await scheduledBackupView(f.env, f.storage, now + 3600000)).lastSuccess,
+    now,
+  );
+});
+test("保存失敗・不一致・上限で成功を記録せず、既存コピーを消さない", async () => {
+  for (const mode of ["missing", "mismatch", "limit"]) {
+    const f = fixture();
+    if (mode === "missing")
+      f.bucket.put = async () => {
+        throw Error("private-error");
+      };
+    if (mode === "mismatch")
+      f.bucket.get = async () => ({ size: 2, text: async () => "{}" });
+    if (mode === "limit")
+      f.bucket.list = async () => ({
+        objects: Array(120).fill({}),
+        truncated: false,
+      });
+    await runScheduledBackup(f.env, f.storage, 1000000, snapshot);
+    const view = await scheduledBackupView(f.env, f.storage, 1000000);
+    assert.equal(view.lastSuccess, null);
+    assert.ok(view.error);
+    assert.equal(JSON.stringify(view).includes("private-error"), false);
+    if (mode === "missing") {
+      await runScheduledBackup(f.env, f.storage, 4600000, snapshot);
+      assert.equal(f.objects.size, 0);
+    }
+  }
+});

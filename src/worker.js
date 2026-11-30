@@ -1,3 +1,4 @@
+import { runScheduledBackup, scheduledBackupView } from './scheduled-backup.js';
 import { captureRecoveryCheckpoint, recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
@@ -135,6 +136,8 @@ export class Dashboard extends DurableObject {
         try {
           try {
             await captureRecoveryCheckpoint(this.ctx.storage);
+            await runScheduledBackup(this.env, this.ctx.storage);
+            if ((await scheduledBackupView(this.env, this.ctx.storage)).error) await recordMonitorSignal(this.ctx.storage, "scheduled");
             if ((await recoveryCheckpointView(this.ctx.storage)).error) await recordMonitorSignal(this.ctx.storage, "scheduled");
           } catch { await recordMonitorSignal(this.ctx.storage, "scheduled"); }
           await deliverSecurityAlert(this.env, this.ctx.storage);

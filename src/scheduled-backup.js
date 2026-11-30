@@ -1,0 +1,167 @@
+import { createBackup } from "./backup.js";
+
+const stateKey = "security:scheduledBackup";
+const intervalMs = 6 * 60 * 60_000;
+const retryMs = 60 * 60_000;
+const prefix = "personal-dashboard/v1/";
+const maximumObjects = 120;
+const maximumBytes = 12 * 1024 * 1024;
+const encoder = new TextEncoder();
+const aad = encoder.encode("personal-dashboard-scheduled-backup:1");
+const encode = (bytes) => {
+  let result = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    result += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(result);
+};
+const decode = (value) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+const digest = async (value) =>
+  encode(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", encoder.encode(value)),
+    ),
+  );
+async function encryptionKey(secret, usage) {
+  if (typeof secret !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(secret))
+    throw Error("Backup key unavailable");
+  const bytes = decode(secret);
+  if (bytes.length !== 32) throw Error("Backup key unavailable");
+  return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [usage]);
+}
+export async function sealScheduledBackup(value, secret) {
+  const plaintext = encoder.encode(JSON.stringify(value));
+  if (plaintext.length > 8 * 1024 * 1024) throw Error("Backup size exceeded");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aad },
+    await encryptionKey(secret, "encrypt"),
+    plaintext,
+  );
+  return JSON.stringify({
+    format: "personal-dashboard-scheduled-backup",
+    version: 1,
+    iv: encode(iv),
+    ciphertext: encode(new Uint8Array(ciphertext)),
+  });
+}
+// 復旧ツール/試験向け。HTTPで秘密鍵を受け取る経路は追加しない。
+export async function openScheduledBackup(text, secret) {
+  if (typeof text !== "string" || encoder.encode(text).length > maximumBytes)
+    throw Error("Invalid backup");
+  const value = JSON.parse(text);
+  if (
+    value.format !== "personal-dashboard-scheduled-backup" ||
+    value.version !== 1 ||
+    typeof value.iv !== "string" ||
+    !/^[A-Za-z0-9+/]{16}$/.test(value.iv) ||
+    typeof value.ciphertext !== "string" ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(value.ciphertext)
+  )
+    throw Error("Invalid backup");
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decode(value.iv), additionalData: aad },
+    await encryptionKey(secret, "decrypt"),
+    decode(value.ciphertext),
+  );
+  return JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(plaintext),
+  );
+}
+export async function scheduledBackupView(env, storage, now = Date.now()) {
+  const state = await storage.get(stateKey);
+  return {
+    enabled: env.AUTOMATIC_BACKUP_ENABLED === "true",
+    configured: !!env.BACKUP_BUCKET && !!env.BACKUP_ENCRYPTION_KEY,
+    lastAttempt: state?.lastAttempt ?? null,
+    lastSuccess: state?.lastSuccess ?? null,
+    error: state?.error || null,
+    pending: !!state?.pending,
+    stale:
+      !Number.isFinite(state?.lastSuccess) ||
+      now - state.lastSuccess >= 12 * 60 * 60_000 ||
+      state.lastSuccess > now,
+    intervalHours: 6,
+    maximumObjects,
+  };
+}
+export async function runScheduledBackup(
+  env,
+  storage,
+  now = Date.now(),
+  snapshot = createBackup,
+) {
+  if (
+    env.AUTOMATIC_BACKUP_ENABLED !== "true" ||
+    env.SECURITY_LOCKDOWN === "true"
+  )
+    return;
+  let state = (await storage.get(stateKey)) || {};
+  if (
+    Number.isFinite(state.lastAttempt) &&
+    state.lastAttempt <= now &&
+    now - state.lastAttempt < retryMs
+  )
+    return;
+  if (
+    !state.pending &&
+    Number.isFinite(state.lastSuccess) &&
+    state.lastSuccess <= now &&
+    now - state.lastSuccess < intervalMs
+  )
+    return;
+  state = { ...state, lastAttempt: now, error: null };
+  await storage.put(stateKey, state);
+  try {
+    const bucket = env.BACKUP_BUCKET;
+    if (!bucket) throw Error("Backup bucket unavailable");
+    if (!state.pending) {
+      // 既存コピーを勝手に消さない。上限到達時は保存を止めて本人に整理を求める。
+      const listed = await bucket.list({ prefix, limit: maximumObjects + 1 });
+      if (
+        listed.truncated ||
+        !Array.isArray(listed.objects) ||
+        listed.objects.length >= maximumObjects
+      )
+        throw Error("Backup retention review required");
+      const ciphertext = await sealScheduledBackup(
+        await snapshot(env, storage),
+        env.BACKUP_ENCRYPTION_KEY,
+      );
+      state.pending = {
+        key: prefix + now + "-" + crypto.randomUUID() + ".json",
+        digest: await digest(ciphertext),
+        capturedAt: now,
+      };
+      await storage.put(stateKey, state);
+      try {
+        await bucket.put(state.pending.key, ciphertext, {
+          httpMetadata: { contentType: "application/json" },
+          onlyIf: { etagDoesNotMatch: "*" },
+        });
+      } catch {
+        /* 応答喪失でも同じキーを読み戻して判定する。 */
+      }
+    }
+    const object = await bucket.get(state.pending.key);
+    if (!object || object.size > maximumBytes)
+      throw Error("Backup result unknown");
+    const saved = await object.text();
+    if (
+      encoder.encode(saved).length > maximumBytes ||
+      (await digest(saved)) !== state.pending.digest
+    )
+      throw Error("Backup verification failed");
+    // 成功時刻ではなく、内容を取得した時刻をRPO判定に使う。
+    await storage.put(stateKey, {
+      lastAttempt: now,
+      lastSuccess: state.pending.capturedAt,
+      error: null,
+    });
+  } catch {
+    await storage.put(stateKey, {
+      ...state,
+      error:
+        "自動バックアップを確認できません。保存先・鍵・120件上限・結果未確認の記録を確認してください。",
+    });
+  }
+}

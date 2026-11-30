@@ -100,6 +100,11 @@ async function refreshHealth() {
     monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "外部通知は未設定です。画面内の検知記録だけを確認できます。"));
     if (monitoring) {
       monitor.append(text("p",monitoring.limits));
+      if(monitoring.backup){
+        const backup=monitoring.backup;
+        monitor.append(text('p',!backup.enabled?'別保管バックアップ：未有効':!backup.configured?'別保管バックアップ：保存先・鍵の設定待ち':(backup.stale || backup.error ? '要確認：' : '')+'別保管バックアップの保存内容時刻 '+time(backup.lastSuccess)+' ／ 最終試行 '+time(backup.lastAttempt)));
+        if(backup.error)monitor.append(text('p',backup.error));
+      }
       if(monitoring.recovery){
         const recovery=monitoring.recovery;
         monitor.append(text('p','復旧目標：損失12時間以内・障害発生から12時間以内の復旧'));
