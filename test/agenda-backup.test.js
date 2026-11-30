@@ -155,7 +155,7 @@ async function fixture() {
 test("2アカウントのメール・確認・手入力・結果不明を秘密値なしで保存し、安全に復元する", async () => {
   const { source, target, accounts, manual } = await fixture();
   const backup = await createBackup(env, source);
-  assert.equal(backup.version, 2);
+  assert.equal(backup.version, 3);
   assert.equal(backup.agenda.length, 2);
   assert.doesNotThrow(() => assertBackupEnvelope(backup));
   assert.equal(JSON.stringify(backup).includes("not-exported"), false);

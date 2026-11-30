@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection", "notification-gmail",
+      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
       "github",
       "sync",
       "catalog",
@@ -391,7 +391,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     );
     const backup = await request("/api/backup");
     assert.match(backup.headers.get("Content-Disposition"), /attachment/);
-    assert.equal((await backup.json()).version, 2);
+    assert.equal((await backup.json()).version, 3);
     assert.equal(
       (await request("/api/backup", { restore: true }, "https://other.test"))
         .status,

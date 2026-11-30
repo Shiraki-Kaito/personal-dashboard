@@ -63,7 +63,8 @@ fileInput.onchange = async () => {
       plan.agendaOperations +
       "件（" +
       plan.agendaAccounts +
-      "アカウント）。" +
+      "アカウント）。自動登録履歴 " + (plan.automationRecords || 0) + "件。" +
+      (plan.automationConfig ? "自動登録設定は停止状態で復元します。" : "") +
       (plan.conflicts.length
         ? "保存先に既存データがあるため復元を停止します。"
         : "空の保存先へ復元できます。GitHub・Googleへは自動送信しません。");

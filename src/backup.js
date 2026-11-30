@@ -1,3 +1,4 @@
+import { createAutomationBackup, automationRestoreEntries } from './automation-backup.js';
 import { normalizeGroupStore } from "./drive-groups.js";
 import { memberEmail } from "./drive-member-identity.js";
 import { normalizeNoteTaskLinks } from "./note-task-links.js";
@@ -94,7 +95,7 @@ export async function createBackup(env, storage) {
         }
       : null;
   const backup = {
-    version: 2,
+    version: 3,
     ownerId,
     createdAt: new Date().toISOString(),
     scope: target,
@@ -105,6 +106,7 @@ export async function createBackup(env, storage) {
     driveMeetings: (await storage.get("drive:meetingReports"))?.scope === target.drive ? normalizeMeetingStore(await storage.get("drive:meetingReports")) : null,
     weeklySettings:(await storage.get("drive:weeklySettings"))?.scope===target.drive ? normalizeWeeklySettings(await storage.get("drive:weeklySettings")) : null,
     agenda: await createAgendaBackup(storage),
+    automation: await createAutomationBackup(storage, target),
     noteTaskLinks: (await storage.get("notes:taskLinks")) ? normalizeNoteTaskLinks(await storage.get("notes:taskLinks")) : null,
   };
   checkSize(backup);
@@ -133,13 +135,13 @@ function validRemote(remote) {
 async function restoreEntries(env, storage, backup) {
   checkSize(backup);
   if (
-    ![1, 2].includes(backup?.version) ||
+    ![1, 2, 3].includes(backup?.version) ||
     backup.ownerId !== ownerId ||
     JSON.stringify(backup.scope) !== JSON.stringify(scope(env)) ||
     !Array.isArray(backup.tasks)
   )
     throw new InputError("本人・接続先・形式が一致しないバックアップです");
-  const entries = new Map();
+  const entries = backup.version === 3 ? automationRestoreEntries(backup.automation, backup.scope) : new Map();
   if (backup.noteTaskLinks) entries.set("notes:taskLinks", {...normalizeNoteTaskLinks(backup.noteTaskLinks), revision:crypto.randomUUID()});
   for (const task of backup.tasks) {
     if (
@@ -236,7 +238,7 @@ async function restoreEntries(env, storage, backup) {
   if(backup.weeklySettings){const settings=normalizeWeeklySettings(backup.weeklySettings);if(settings.scope!==backup.scope.drive)throw new InputError("週報の参照設定の接続範囲が一致しません");entries.set("drive:weeklySettings",{...settings,revision:crypto.randomUUID()});}
   if(backup.driveGroupDisplay){const display=normalizeGroupDisplay(backup.driveGroupDisplay);if(display.scope!==backup.scope.drive)throw new InputError("表示設定の接続範囲が一致しません");entries.set("drive:groupDisplay",{...display,revision:crypto.randomUUID()});}
   const agenda =
-    backup.version === 2
+    backup.version >= 2
       ? await agendaRestoreEntries(storage, backup.agenda)
       : { entries: new Map(), conflicts: [] };
   for (const [key, value] of agenda.entries) entries.set(key, value);
@@ -259,6 +261,8 @@ export async function backupPlan(env, storage, backup) {
   );
   return {
     tasks: backup.tasks.length,
+    automationRecords: backup.automation?.records.length || 0,
+    automationConfig: Boolean(backup.automation?.config),
     noteTaskLinks: backup.noteTaskLinks?.records.length || 0,
     driveFiles: backup.drive?.files.length || 0,
     meetingReports: backup.driveMeetings?.records.length || 0,
