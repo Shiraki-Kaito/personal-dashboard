@@ -225,6 +225,13 @@ test("ページネーションと件数を照合し、応答欠落や総数変�
   );
 });
 const now = Date.parse("2026-11-30T03:00:00Z");
+test('自動登録もAPIと同じ無通信期限・失効世代を適用する',async()=>{
+  const store=storage();await store.put('automation:config',{enabled:true,project:'p'});
+  await store.put('session',{owner:ownerId,expires:now+3_600_000,lastActivity:now-1_800_000,generation:'1'});
+  let called=false;
+  const result=await runTaskAutomation({},store,{now,collect:async()=>{called=true;return {candidates:[],notice:[]};}});
+  assert.equal(called,false);assert.match(result.error,/再ログイン/);
+});
 test("メールの明確な依頼だけを選び、受付済み・古い情報・保留を自動登録しない", async () => {
   const group = {
     caseKey: "case",

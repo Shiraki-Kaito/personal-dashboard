@@ -1,6 +1,7 @@
 import { InputError } from "./sync.js";
 import { projectsFrom, catalog } from "./catalog.js";
-import { ownerId, transport } from "./github.js";
+import { transport } from "./github.js";
+import { activeSession } from "./auth.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { reportSourceCatalog } from "./progress-sources.js";
 import { collectTaskCandidates } from "./task-sources.js";
@@ -115,12 +116,7 @@ export async function runTaskAutomation(
   };
   await storage.put("automation:run", run);
   try {
-    if (
-      !session ||
-      session.owner !== ownerId ||
-      session.expires <= now ||
-      (session.generation || "1") !== (env.SESSION_GENERATION || "1")
-    )
+    if (!activeSession(session,env,now))
       throw new InputError(
         "GitHubへの再ログインが必要です。自動登録を停止しています",
       );

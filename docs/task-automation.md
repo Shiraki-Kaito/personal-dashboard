@@ -30,7 +30,7 @@ GitHubにはProject内のDraft taskを作成する。タイトル、期限、根
 
 ## 認証と運用上の制約
 
-既存GitHub OAuthの有効な本人セッションだけを使う。最大12時間のログイン期限・ログアウト・失効世代を越えてバックグラウンド実行しない。PCのghトークンをクラウドへコピーしない。長期無人運用の専用GitHub App/資格情報は未実装で、再ログインが必要な旨を画面へ表示する。
+既存GitHub OAuthの有効な本人セッションだけを使う。最大12時間・API無通信30分のログイン期限・ログアウト・失効世代を越えてバックグラウンド実行しない。PCのghトークンをクラウドへコピーしない。長期無人運用の専用GitHub App/資格情報は未実装で、再ログインが必要な旨を画面へ表示する。
 
 通知・ASVSなど既存の厳格版リリース条件は未完了。本機能だけを理由にそれらを解除せず、本番反映を保留する。実運用の有効化時には取得対象と登録先を本人が画面で確認する。
 
@@ -50,4 +50,4 @@ GitHubにはProject内のDraft taskを作成する。タイトル、期限、根
 https://docs.github.com/en/graphql/reference/projects
 https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects
 
-最終ローカル検証：全434件成功、build成功、111ファイルの構文/限定静的検査成功、秘密情報の限定検査0件、npm audit 0件。
+最終ローカル検証：全435件成功、build成功、111ファイルの構文/限定静的検査成功、秘密情報の限定検査0件、npm audit 0件。

@@ -120,16 +120,18 @@ export async function login(request, env, storage, send = fetch) {
     cookie(sessionCookie, session, lifetime),
   ]);
 }
+export function activeSession(session, env = {}, now = Date.now()) {
+  return !!session && session.owner === ownerId &&
+    (session.generation || "1") === (env.SESSION_GENERATION || "1") &&
+    Number.isFinite(session.expires) && session.expires > now &&
+    (session.lastActivity ?? session.expires - sessionSeconds * 1000) + idleMilliseconds > now;
+}
 export async function authorized(request, storage, env = {}, send = fetch) {
   const value = readCookie(request, sessionCookie);
   if (!value || value.length !== 43) return null;
   const session = await storage.get("session");
   if (
-    !session ||
-    session.owner !== ownerId ||
-    (session.generation || "1") !== (env.SESSION_GENERATION || "1") ||
-    session.expires <= Date.now() ||
-    (session.lastActivity ?? session.expires - sessionSeconds * 1000) + idleMilliseconds <= Date.now() ||
+    !activeSession(session, env) ||
     (await digest(value)) !== session.key
   )
     return null;
