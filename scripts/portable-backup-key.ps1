@@ -7,6 +7,9 @@ $ErrorActionPreference='Stop'
 $keyBytes=$null
 $passphrase=$null
 $confirmation=$null
+$securePassphrase=$null
+$secureConfirmation=$null
+$payload=$null
 try {
   if($Action -eq 'verify' -and -not $BackupFile){throw 'verifyには-BackupFileを指定してください。'}
   if($Action -eq 'export' -and $BackupFile){throw 'exportには-BackupFileを指定しません。'}

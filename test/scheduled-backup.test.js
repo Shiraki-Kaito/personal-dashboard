@@ -320,3 +320,23 @@ test("前倒しの応答喪失でも無条件に新しいコピーを作らな�
   assert.equal(f.writes(), 1);
   assert.equal((await scheduledBackupView(env, f.storage)).lastSuccess, now);
 });
+
+test("Cron処理の秒単位の揺れで6時間後の保存を7時間後へ繰り越さない", async () => {
+  const f = fixture(),
+    hour = 3600000,
+    first = 3 * hour + 23000;
+  await runScheduledBackup(f.env, f.storage, first, snapshot);
+  await runScheduledBackup(f.env, f.storage, 8 * hour + 10000, snapshot);
+  assert.equal(f.writes(), 1);
+  assert.equal(
+    (await scheduledBackupView(f.env, f.storage)).nextSaveAt,
+    9 * hour,
+  );
+  await runScheduledBackup(f.env, f.storage, 9 * hour + 10000, snapshot);
+  assert.equal(f.writes(), 2);
+  assert.equal(
+    (await scheduledBackupView(f.env, f.storage)).lastSuccess,
+    9 * hour + 10000,
+    "RPOは実際の取得時刻を保持",
+  );
+});

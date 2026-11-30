@@ -10,11 +10,23 @@ const stateKey = "security:scheduledBackup";
 const probeKey = "security:backupCronProbe";
 const minimumManualIntervalMs = 60_000;
 const intervalMs = 6 * 60 * 60_000;
+const cronSlotMs = 60 * 60_000;
 const retryMs = 60 * 60_000;
 const maximumObjects = 120;
 const maximumBytes = 12 * 1024 * 1024;
 const encoder = new TextEncoder();
 const aad = encoder.encode("personal-dashboard-scheduled-backup:1");
+function nextBackupAt(state) {
+  if (!Number.isFinite(state?.lastSuccess)) return null;
+  const trigger = state.lastObject?.trigger;
+  // 毎時Cronの実処理が数秒早まっても、6回目を7回目へ繰り越さない。
+  // RPOは引き続き実際の内容取得時刻(lastSuccess)で判定する。
+  const origin =
+    trigger === "cron" || trigger === "cron-verification"
+      ? Math.floor(state.lastSuccess / cronSlotMs) * cronSlotMs
+      : state.lastSuccess;
+  return origin + intervalMs;
+}
 const encode = (bytes) => {
   let result = "";
   for (let i = 0; i < bytes.length; i += 8192)
@@ -76,6 +88,7 @@ export async function openScheduledBackup(text, secret) {
 }
 export async function scheduledBackupView(env, storage, now = Date.now()) {
   const state = await storage.get(stateKey);
+  const eligibleAt = nextBackupAt(state);
   const drive = await backupDriveStatus(env, storage);
   const folder = await backupFolderView(storage);
   return {
@@ -87,6 +100,10 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
     lastAttempt: state?.lastAttempt ?? null,
     lastSuccess: state?.lastSuccess ?? null,
     lastSuccessTrigger: state?.lastObject?.trigger ?? null,
+    nextSaveAt:
+      eligibleAt === null
+        ? null
+        : Math.ceil(eligibleAt / cronSlotMs) * cronSlotMs,
     error: state?.error || null,
     pending: !!state?.pending,
     downloadable: !!state?.lastObject,
@@ -134,7 +151,7 @@ export async function runScheduledBackup(
     !state.pending &&
     Number.isFinite(state.lastSuccess) &&
     state.lastSuccess <= now &&
-    now - state.lastSuccess < intervalMs
+    now < nextBackupAt(state)
   )
     return;
   if (initialProbe)
