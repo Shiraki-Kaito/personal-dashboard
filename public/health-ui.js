@@ -104,6 +104,8 @@ async function refreshHealth() {
         const backup=monitoring.backup;
         monitor.append(text('p',!backup.enabled?'別保管バックアップ：未有効':!backup.configured?'別保管バックアップ：保存先・鍵の設定待ち':(backup.stale || backup.error ? '要確認：' : '')+'別保管バックアップの保存内容時刻 '+time(backup.lastSuccess)+' ／ 最終試行 '+time(backup.lastAttempt)));
         if(backup.error)monitor.append(text('p',backup.error));
+        monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
+        if(backup.folder)monitor.append(text('p','保存先：'+backup.folder.name+(backup.folder.ready?'':'（作成結果の確認待ち）')));
       }
       if(monitoring.recovery){
         const recovery=monitoring.recovery;
@@ -113,7 +115,10 @@ async function refreshHealth() {
       }
       monitor.append(text('p',monitoring.gmail?.connected?'通知専用Gmailは接続済みです。':'通知専用Gmailは未接続または再認可が必要です。'));
       for(const [label,path,action,prompt,enabled] of [
-        ['通知用Gmailを認可・再接続','/auth/notifications/start',null,'通知先と同じ本人のGoogleアカウントに、メール送信とメールアドレス確認を許可します。送信先はサーバー側の本人宛てに固定されます。',monitoring.gmail?.available],
+        ['バックアップ用Driveを認可・再接続','/auth/backup/start',null,'本人専用バックアップに使うGoogleアカウントを選びます。アプリが扱うDriveファイルの作成・参照権限を追加します。既存のチーム資料は変更しません。',monitoring.backup?.drive?.available],
+        ['本人専用バックアップフォルダを作成・確認','/api/security','createBackupFolder','表示中のバックアップ用Googleアカウントのマイドライブ直下にpersonal-dashboard-backupsを新規作成します。既存フォルダは変更しません。作成結果未確認の場合は同じIDを照合します。',monitoring.backup?.drive?.connected],
+        ['バックアップ用Driveを解除','/api/security','disconnectBackup','バックアップ専用の認可情報を削除して保存を停止します。Driveのバックアップファイル・元資料・他の接続は削除しません。',monitoring.backup?.drive?.connected],
+        ['通知用Gmailを認可・再接続' ,'/auth/notifications/start',null,'通知先と同じ本人のGoogleアカウントに、メール送信とメールアドレス確認を許可します。送信先はサーバー側の本人宛てに固定されます。',monitoring.gmail?.available],
         ['確認用通知を1件送る','/api/security','testNotification','本人宛てに固定文面の確認通知を送ります。同じ確認通知は24時間以内に再送しません。受信箱で通知IDを確認してください。',monitoring.configured],
         ['通知用Gmailを解除','/api/security','disconnectNotification','通知専用の接続を削除します。メール取得・Drive接続は変更しません。',monitoring.gmail?.connected],
       ]) {

@@ -1,3 +1,5 @@
+import { backupDriveConnect, disconnectBackupDrive } from './backup-drive-auth.js';
+import { createBackupFolder } from './backup-drive.js';
 import { runScheduledBackup, scheduledBackupView } from './scheduled-backup.js';
 import { captureRecoveryCheckpoint, recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
@@ -249,6 +251,11 @@ export class Dashboard extends DurableObject {
         throw error;
       }
     }
+    if((request.method==='POST' && pathname==='/auth/backup/start') ||
+      (request.method==='GET' && pathname==='/auth/google/callback' && (await storage.get('backup:flow'))?.state===searchParams.get('state'))) {
+      try {return await backupDriveConnect(request,this.env,storage,session);}
+      catch {return Response.json({error:'バックアップ用Google認可を完了できませんでした。アカウントと権限を確認してください。'},{status:409});}
+    }
     if((request.method==='POST' && pathname==='/auth/notifications/start') ||
       (request.method==='GET' && pathname==='/auth/google/callback' &&
         (await storage.get('security:gmailFlow'))?.state===searchParams.get('state'))) {
@@ -362,6 +369,8 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if(action==='security' && request.method==='POST') {
+        if(input.action==='createBackupFolder'){await createBackupFolder(this.env,storage);return Response.json(await monitoringView(this.env,storage));}
+        if(input.action==='disconnectBackup'){await disconnectBackupDrive(storage);return Response.json(await monitoringView(this.env,storage));}
         if(input.action==='disconnectNotification')await disconnectGmailNotification(storage);
         else if(input.action==='testNotification') {
           if(!(await monitoringView(this.env,storage)).configured)throw new InputError('通知経路を設定・認可してから試してください');

@@ -1,32 +1,54 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {spawnSync} from 'node:child_process';
-import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
+import { spawnSync } from "node:child_process";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
-  runScheduledBackup,
+  runScheduledBackup as executeScheduledBackup,
   scheduledBackupView,
   sealScheduledBackup,
   openScheduledBackup,
 } from "../src/scheduled-backup.js";
+const runScheduledBackup = (env, storage, now, snapshot) =>
+  executeScheduledBackup(
+    env,
+    storage,
+    now,
+    snapshot,
+    async () => env.BACKUP_FIXTURE,
+  );
 const key = btoa("a".repeat(32));
-test('復号ツールは標準入力の鍵で復号し、既存出力を上書きしない',async()=>{
- const directory=await mkdtemp(path.join(tmpdir(),'dashboard-backup-cli-'));
- try {
-  const value={version:3,ownerId:'fixture',scope:{},tasks:[],automation:{config:null,records:[]}};
-  const input=path.join(directory,'encrypted.json'),output=path.join(directory,'restored.json');
-  await writeFile(input,await sealScheduledBackup(value,key));
-  const execute=secret=>spawnSync(process.execPath,['scripts/open-scheduled-backup.mjs',input,output],{input:secret+'\n',encoding:'utf8'});
-  assert.notEqual(execute(btoa('b'.repeat(32))).status,0);
-  const result=execute(key);assert.equal(result.status,0);assert.equal((result.stdout+result.stderr).includes(key),false);
-  assert.deepEqual(JSON.parse(await readFile(output,'utf8')),value);
-  assert.notEqual(execute(key).status,0);
- } finally {
-  assert.equal(path.dirname(directory),path.resolve(tmpdir()));
-  assert.ok(path.basename(directory).startsWith('dashboard-backup-cli-'));
-  await rm(directory,{recursive:true,force:true});
- }
+test("復号ツールは標準入力の鍵で復号し、既存出力を上書きしない", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "dashboard-backup-cli-"));
+  try {
+    const value = {
+      version: 3,
+      ownerId: "fixture",
+      scope: {},
+      tasks: [],
+      automation: { config: null, records: [] },
+    };
+    const input = path.join(directory, "encrypted.json"),
+      output = path.join(directory, "restored.json");
+    await writeFile(input, await sealScheduledBackup(value, key));
+    const execute = (secret) =>
+      spawnSync(
+        process.execPath,
+        ["scripts/open-scheduled-backup.mjs", input, output],
+        { input: secret + "\n", encoding: "utf8" },
+      );
+    assert.notEqual(execute(btoa("b".repeat(32))).status, 0);
+    const result = execute(key);
+    assert.equal(result.status, 0);
+    assert.equal((result.stdout + result.stderr).includes(key), false);
+    assert.deepEqual(JSON.parse(await readFile(output, "utf8")), value);
+    assert.notEqual(execute(key).status, 0);
+  } finally {
+    assert.equal(path.dirname(directory), path.resolve(tmpdir()));
+    assert.ok(path.basename(directory).startsWith("dashboard-backup-cli-"));
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 const snapshot = async () => ({ version: 3, title: "架空の個人情報" });
 function fixture() {
@@ -38,6 +60,8 @@ function fixture() {
     put: async (k, v) => values.set(k, structuredClone(v)),
   };
   const bucket = {
+    scope: "fixture-drive",
+    reserve: async () => crypto.randomUUID(),
     list: async () => ({
       objects: [...objects.keys()].map((key) => ({ key })),
       truncated: false,
@@ -58,7 +82,7 @@ function fixture() {
     writes: () => writes,
     env: {
       AUTOMATIC_BACKUP_ENABLED: "true",
-      BACKUP_BUCKET: bucket,
+      BACKUP_FIXTURE: bucket,
       BACKUP_ENCRYPTION_KEY: key,
     },
   };

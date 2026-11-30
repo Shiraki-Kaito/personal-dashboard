@@ -1,9 +1,13 @@
+import {
+  createBackupDriveDestination,
+  backupFolderView,
+} from "./backup-drive.js";
+import { backupDriveStatus } from "./backup-drive-auth.js";
 import { createBackup } from "./backup.js";
 
 const stateKey = "security:scheduledBackup";
 const intervalMs = 6 * 60 * 60_000;
 const retryMs = 60 * 60_000;
-const prefix = "personal-dashboard/v1/";
 const maximumObjects = 120;
 const maximumBytes = 12 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -69,9 +73,14 @@ export async function openScheduledBackup(text, secret) {
 }
 export async function scheduledBackupView(env, storage, now = Date.now()) {
   const state = await storage.get(stateKey);
+  const drive = await backupDriveStatus(env, storage);
+  const folder = await backupFolderView(storage);
   return {
+    drive,
+    folder,
     enabled: env.AUTOMATIC_BACKUP_ENABLED === "true",
-    configured: !!env.BACKUP_BUCKET && !!env.BACKUP_ENCRYPTION_KEY,
+    configured:
+      drive.connected && !!folder?.ready && !!env.BACKUP_ENCRYPTION_KEY,
     lastAttempt: state?.lastAttempt ?? null,
     lastSuccess: state?.lastSuccess ?? null,
     error: state?.error || null,
@@ -89,6 +98,7 @@ export async function runScheduledBackup(
   storage,
   now = Date.now(),
   snapshot = createBackup,
+  destination = createBackupDriveDestination,
 ) {
   if (
     env.AUTOMATIC_BACKUP_ENABLED !== "true" ||
@@ -112,11 +122,12 @@ export async function runScheduledBackup(
   state = { ...state, lastAttempt: now, error: null };
   await storage.put(stateKey, state);
   try {
-    const bucket = env.BACKUP_BUCKET;
-    if (!bucket) throw Error("Backup bucket unavailable");
+    const bucket = await destination(env, storage);
+    if (state.pending && state.pending.scope !== bucket.scope)
+      throw Error("Backup destination changed");
     if (!state.pending) {
       // 既存コピーを勝手に消さない。上限到達時は保存を止めて本人に整理を求める。
-      const listed = await bucket.list({ prefix, limit: maximumObjects + 1 });
+      const listed = await bucket.list();
       if (
         listed.truncated ||
         !Array.isArray(listed.objects) ||
@@ -128,16 +139,14 @@ export async function runScheduledBackup(
         env.BACKUP_ENCRYPTION_KEY,
       );
       state.pending = {
-        key: prefix + now + "-" + crypto.randomUUID() + ".json",
+        key: await bucket.reserve(),
+        scope: bucket.scope,
         digest: await digest(ciphertext),
         capturedAt: now,
       };
       await storage.put(stateKey, state);
       try {
-        await bucket.put(state.pending.key, ciphertext, {
-          httpMetadata: { contentType: "application/json" },
-          onlyIf: { etagDoesNotMatch: "*" },
-        });
+        await bucket.put(state.pending.key, ciphertext);
       } catch {
         /* 応答喪失でも同じキーを読み戻して判定する。 */
       }
