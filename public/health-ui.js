@@ -105,6 +105,7 @@ async function refreshHealth() {
         monitor.append(text('p',!backup.enabled?'別保管バックアップ：未有効':!backup.configured?'別保管バックアップ：保存先・鍵の設定待ち':(backup.stale || backup.error ? '要確認：' : '')+'別保管バックアップの保存内容時刻 '+time(backup.lastSuccess)+' ／ 最終試行 '+time(backup.lastAttempt)));
         if(backup.error)monitor.append(text('p',backup.error));
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
+        if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
         monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
         if(backup.folder)monitor.append(text('p','保存先：'+backup.folder.name+(backup.folder.ready?'':'（作成結果の確認待ち）')));
       }

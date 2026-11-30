@@ -1,0 +1,106 @@
+// 鍵とパスフレーズは標準入力だけ。出力ファイルはパスフレーズで保護した鍵のみ。
+import "./check-runtime.mjs";
+import { open, writeFile } from "node:fs/promises";
+import { encryptBackup, decryptBackup } from "../public/backup-crypto.js";
+import { openScheduledBackup } from "../src/scheduled-backup.js";
+import { assertBackupEnvelope } from "../public/backup-format.js";
+
+const purpose = "personal-dashboard-recovery-key";
+async function boundedRead(file, maximumBytes) {
+  const handle = await open(file, "r");
+  try {
+    const buffer = Buffer.alloc(maximumBytes + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        total,
+        buffer.length - total,
+        null,
+      );
+      if (!bytesRead) break;
+      total += bytesRead;
+    }
+    if (total > maximumBytes) throw Error();
+    return buffer.subarray(0, total).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+async function unlock(envelope, passphrase) {
+  if (envelope?.format !== purpose || envelope.version !== 1) throw Error();
+  const value = JSON.parse(await decryptBackup(envelope.encrypted, passphrase));
+  if (
+    value.purpose !== purpose ||
+    !/^[A-Za-z0-9+/]{43}=$/.test(value.key) ||
+    Buffer.from(value.key, "base64").length !== 32
+  )
+    throw Error();
+  return value.key;
+}
+try {
+  const [action, file, backupFile, ...extra] = process.argv.slice(2);
+  if (
+    !file ||
+    extra.length ||
+    !["export", "verify"].includes(action) ||
+    process.stdin.isTTY
+  )
+    throw Error();
+  let input = "";
+  for await (const chunk of process.stdin) {
+    input += chunk.toString("utf8");
+    if (input.length > 8192) throw Error();
+  }
+  const values = JSON.parse(input);
+  input = "";
+  if (action === "export") {
+    if (
+      backupFile ||
+      typeof values.key !== "string" ||
+      !/^[A-Za-z0-9+/]{43}=$/.test(values.key)
+    )
+      throw Error();
+    const envelope = {
+      format: purpose,
+      version: 1,
+      encrypted: await encryptBackup(
+        JSON.stringify({ purpose, key: values.key }),
+        values.passphrase,
+      ),
+    };
+    await writeFile(file, JSON.stringify(envelope), {
+      flag: "wx",
+      mode: 0o600,
+    });
+    if (
+      (await unlock(
+        JSON.parse(await boundedRead(file, 16 * 1024)),
+        values.passphrase,
+      )) !== values.key
+    )
+      throw Error();
+    console.log(
+      "暗号化した鍵ファイルを作成し、読み戻し一致を確認しました。元の鍵は変更していません。",
+    );
+  } else {
+    if (!backupFile) throw Error();
+    const key = await unlock(
+      JSON.parse(await boundedRead(file, 16 * 1024)),
+      values.passphrase,
+    );
+    const backup = await openScheduledBackup(
+      await boundedRead(backupFile, 12 * 1024 * 1024),
+      key,
+    );
+    assertBackupEnvelope(backup);
+    console.log(
+      "端末に依存しない鍵ファイルで、指定バックアップの復号と形式確認に成功しました。平文は保存していません。",
+    );
+  }
+} catch {
+  console.error(
+    "鍵ファイルの処理に失敗しました。入力・パスフレーズ・ファイル・保存先を確認してください。既存ファイルは上書きしません。",
+  );
+  process.exitCode = 1;
+}

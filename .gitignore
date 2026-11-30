@@ -5,6 +5,7 @@ node_modules/
 config.json
 state.json
 personal-dashboard-backup-*.json
+personal-dashboard-recovery-key*.json
 *_L.md
 *.log
 public/motion-ui.js

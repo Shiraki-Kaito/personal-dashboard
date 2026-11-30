@@ -7,6 +7,8 @@ import { createBackup } from "./backup.js";
 import { InputError } from "./sync.js";
 
 const stateKey = "security:scheduledBackup";
+const probeKey = "security:backupCronProbe";
+const minimumManualIntervalMs = 60_000;
 const intervalMs = 6 * 60 * 60_000;
 const retryMs = 60 * 60_000;
 const maximumObjects = 120;
@@ -84,6 +86,7 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
       drive.connected && !!folder?.ready && !!env.BACKUP_ENCRYPTION_KEY,
     lastAttempt: state?.lastAttempt ?? null,
     lastSuccess: state?.lastSuccess ?? null,
+    lastSuccessTrigger: state?.lastObject?.trigger ?? null,
     error: state?.error || null,
     pending: !!state?.pending,
     downloadable: !!state?.lastObject,
@@ -109,20 +112,33 @@ export async function runScheduledBackup(
   )
     return;
   let state = (await storage.get(stateKey)) || {};
+  // 本人が承認した初回実Cron検証のみ。識別子を先に消費し、再デプロイで再実行しない。
+  const probeId = env.BACKUP_CRON_PROBE_ID;
+  const initialProbe =
+    !manual &&
+    typeof probeId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      probeId,
+    ) &&
+    (await storage.get(probeKey))?.id !== probeId;
   if (
     Number.isFinite(state.lastAttempt) &&
     state.lastAttempt <= now &&
-    now - state.lastAttempt < (manual ? 60_000 : retryMs)
+    now - state.lastAttempt <
+      (manual || initialProbe ? minimumManualIntervalMs : retryMs)
   )
     return;
   if (
     !manual &&
+    !initialProbe &&
     !state.pending &&
     Number.isFinite(state.lastSuccess) &&
     state.lastSuccess <= now &&
     now - state.lastSuccess < intervalMs
   )
     return;
+  if (initialProbe)
+    await storage.put(probeKey, { id: probeId, consumedAt: now });
   state = { ...state, lastAttempt: now, error: null };
   await storage.put(stateKey, state);
   try {
@@ -147,6 +163,11 @@ export async function runScheduledBackup(
         scope: bucket.scope,
         digest: await digest(ciphertext),
         capturedAt: now,
+        trigger: manual
+          ? "manual"
+          : initialProbe
+            ? "cron-verification"
+            : "cron",
       };
       await storage.put(stateKey, state);
       try {

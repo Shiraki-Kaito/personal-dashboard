@@ -257,3 +257,66 @@ test("独立した復旧CLIは実際にSQLiteへ保存し再起動で照合す�
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("初回の前倒しは実Cronだけで一度消費し、以後6時間間隔へ戻る", async () => {
+  const f = fixture(),
+    now = 1000000;
+  const env = {
+    ...f.env,
+    BACKUP_CRON_PROBE_ID: "11111111-1111-4111-8111-111111111111",
+  };
+  await executeScheduledBackup(
+    env,
+    f.storage,
+    now,
+    snapshot,
+    async () => f.bucket,
+    true,
+  );
+  assert.equal(await f.storage.get("security:backupCronProbe"), undefined);
+  for (const config of [
+    { ...env, AUTOMATIC_BACKUP_ENABLED: "false" },
+    { ...env, SECURITY_LOCKDOWN: "true" },
+  ])
+    await runScheduledBackup(config, f.storage, now + 60_000, snapshot);
+  assert.equal(await f.storage.get("security:backupCronProbe"), undefined);
+  await runScheduledBackup(env, f.storage, now + 60_000, snapshot);
+  assert.equal(f.writes(), 2);
+  assert.equal(
+    (await scheduledBackupView(env, f.storage)).lastSuccessTrigger,
+    "cron-verification",
+  );
+  await runScheduledBackup({ ...env }, f.storage, now + 3600000, snapshot);
+  assert.equal(f.writes(), 2, "同じ検証指定の再デプロイでも再実行しない");
+  await runScheduledBackup(
+    env,
+    f.storage,
+    now + 60_000 + 6 * 3600000,
+    snapshot,
+  );
+  assert.equal(f.writes(), 3);
+  assert.equal(
+    (await scheduledBackupView(env, f.storage)).lastSuccessTrigger,
+    "cron",
+  );
+});
+
+test("前倒しの応答喪失でも無条件に新しいコピーを作らない", async () => {
+  const f = fixture(),
+    env = {
+      ...f.env,
+      BACKUP_CRON_PROBE_ID: "11111111-1111-4111-8111-111111111111",
+    },
+    now = 1000000;
+  const get = f.bucket.get;
+  f.bucket.get = async () => {
+    throw Error("read failed");
+  };
+  await runScheduledBackup(env, f.storage, now, snapshot);
+  assert.equal(f.writes(), 1);
+  assert.ok(await f.storage.get("security:backupCronProbe"));
+  f.bucket.get = get;
+  await runScheduledBackup(env, f.storage, now + 3600000, snapshot);
+  assert.equal(f.writes(), 1);
+  assert.equal((await scheduledBackupView(env, f.storage)).lastSuccess, now);
+});
