@@ -32,6 +32,7 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
       !entries.some((entry) => entry.contentLimited || entry.sourceStale) &&
       !sources.some((source) => source.suggestion?.hasReceiptStatement) &&
       /提出する|返信・回答する/.test(timing.action || "") &&
+      Date.parse(group.latestAt) <= now &&
       now - Date.parse(group.latestAt) < recentMs;
     const source = sources[0];
     const account = home.accounts.find((item) => item.id === source.accountId);

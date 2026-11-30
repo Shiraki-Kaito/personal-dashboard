@@ -1,7 +1,7 @@
 import { InputError } from "./sync.js";
 import { projectsFrom, catalog } from "./catalog.js";
 import { transport } from "./github.js";
-import { activeSession } from "./auth.js";
+import { automationToken, connectionView } from "./automation-connection.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { reportSourceCatalog } from "./progress-sources.js";
 import { collectTaskCandidates } from "./task-sources.js";
@@ -28,6 +28,7 @@ export async function automationView(env, storage) {
   const config = await storage.get(configKey);
   const drive = await storage.get("drive:cache");
   return {
+    connection: await connectionView(storage),
     config: config || {
       revision: null,
       enabled: false,
@@ -97,6 +98,7 @@ export async function runTaskAutomation(
     now = Date.now(),
     request = null,
     collect = collectTaskCandidates,
+    send = fetch,
   } = {},
 ) {
   const config = await storage.get(configKey);
@@ -106,20 +108,17 @@ export async function runTaskAutomation(
     return last;
   if (!force && last?.lastAttempt && now - last.lastAttempt < intervalMs)
     return;
-  const session = await storage.get("session");
   const run = {
     lastAttempt: now,
     lastSuccess: last?.lastSuccess || null,
     candidates: [],
     notice: [],
     error: null,
+    nextCandidateOffset: last?.nextCandidateOffset || 0,
   };
   await storage.put("automation:run", run);
   try {
-    if (!activeSession(session,env,now))
-      throw new InputError(
-        "GitHubへの再ログインが必要です。自動登録を停止しています",
-      );
+    const token = await automationToken(env, storage, now, send);
     const configProject = projectsFrom(env.PROJECT_CONFIG).find(
       (item) => item.project === config.project && item.mode === "production",
     );
@@ -140,8 +139,18 @@ export async function runTaskAutomation(
         "候補100件の上限を超えています。残りは次回以降の確認が必要です。",
       );
     let processed = 0;
-    const api = request || transport(session.token);
-    for (const candidate of result.candidates.slice(0, maximumCandidates)) {
+    const api = request || transport(token);
+    // 固定の先頭100件や確認待ち5件で後続が永久に止まらないよう、次回の開始点を保存する。
+    const offset =
+      run.nextCandidateOffset % Math.max(1, result.candidates.length);
+    const ordered = [
+      ...result.candidates.slice(offset),
+      ...result.candidates.slice(0, offset),
+    ];
+    let visited = 0;
+    for (const candidate of ordered.slice(0, maximumCandidates)) {
+      if (processed >= maximumRegistrations) break;
+      visited++;
       let phase = "review",
         itemId = null;
       const existing = entries.get(
@@ -176,6 +185,8 @@ export async function runTaskAutomation(
       } else if (candidate.ready) phase = "queued";
       run.candidates.push({ ...candidate, phase, itemId });
     }
+    run.nextCandidateOffset =
+      (offset + visited) % Math.max(1, result.candidates.length);
     // 元メールが一覧外でも結果不明の作成を照合できるよう残す。
     for (const record of entries.values()) {
       if (
@@ -201,6 +212,8 @@ export async function runTaskAutomation(
         reason: "元情報は今回の取得一覧外です。以前の登録結果のみ照合しました",
       });
     }
+    if (visited < result.candidates.length)
+      run.notice.push("今回未確認の候補があります。次回は続きから調査します。");
     if (processed) {
       const refreshed = await catalog(configProject, api, storage, true);
       if (refreshed.error)

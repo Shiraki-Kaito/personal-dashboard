@@ -30,7 +30,13 @@ GitHubにはProject内のDraft taskを作成する。タイトル、期限、根
 
 ## 認証と運用上の制約
 
-既存GitHub OAuthの有効な本人セッションだけを使う。最大12時間・API無通信30分のログイン期限・ログアウト・失効世代を越えてバックグラウンド実行しない。PCのghトークンをクラウドへコピーしない。長期無人運用の専用GitHub App/資格情報は未実装で、再ログインが必要な旨を画面へ表示する。
+既存の専用GitHub OAuth Appを再利用し、本人APIから開始する追加認可で `project offline_access` を要求する。期限付きaccess/refresh tokenを自動登録専用のDOキーへ保存する。通常のログインCookieとは分離し、ログアウト・無通信30分・画面セッション12時間を越えてCronが動作する。PCのghトークンは利用しない。GitHub Appは個人Projectの権限対応を仮定せず、fine-grained PATも公式が個人Project非対応としているため採用しない。
+
+毎回本人の不変IDをGitHubへ照合し、期限10分前から更新する。新しいtoken pairも本人・scope・有効期限を検証して保存する。更新前に「結果不明」を永続化し、応答喪失・再起動・新tokenの保存失敗時は旧refresh tokenを再送せず本人の再認可を要求する。無期限grantへの暗黙フォールバックはしない。SESSION_GENERATION変更、SECURITY_LOCKDOWN、本人認可の失効時にも停止する。
+
+画面の「無人運用用GitHubを認可・再接続」で本人が認可し、取得対象と非公開Projectを保存して有効化する。「停止」は設定のみ停止し、「接続を解除」は停止に加えて専用資格情報と待機中の専用認可を削除する。GitHub側でアプリ認可を取り消す場合はログイン側にも影響する。APIレスポンス・JSONバックアップに資格情報は含めない。更新失敗は定期処理の警告へ記録するが、通知の実到達は別途未確認。
+
+候補の処理開始位置も保存し、100件上限や先頭の確認待ちだけで後続が永久に止まらないよう巡回する。1回5件・履歴1000件等の保護上限は残り、無期限・無保守の稼働を保証しない。Google側の認可取消や長期間の停止でも再認可が必要になる。
 
 通知・ASVSなど既存の厳格版リリース条件は未完了。本機能だけを理由にそれらを解除せず、本番反映を保留する。実運用の有効化時には取得対象と登録先を本人が画面で確認する。
 
@@ -51,3 +57,9 @@ https://docs.github.com/en/graphql/reference/projects
 https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects
 
 最終ローカル検証：全435件成功、build成功、111ファイルの構文/限定静的検査成功、秘密情報の限定検査0件、npm audit 0件。
+
+
+2026-11-30追加検証：専用認可・更新・応答喪失・別人・過剰scope・失効・解除・コールバック再利用拒否・Cookieなしの巡回を架空データで検証。本番の追加認可・実トークン更新・実Cronは未確認。
+公式確認（2026-11-30）：
+- https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps （offline_accessによる8時間tokenとrefresh token、更新時の旧token失効）
+- https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens （個人Projectsのfine-grained PAT制約）

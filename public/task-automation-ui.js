@@ -47,6 +47,15 @@ function render(result) {
   el("automationEnabled").checked = config.enabled;
   choices("automationAccounts", view.accounts, config.accountIds);
   choices("automationSources", view.sources, config.sourceIds);
+  const connection = view.connection;
+  const states = {
+    connected: "接続済み（ログアウト後も動作）",
+    disconnected: "未接続",
+    revoked: "認可失効・再接続が必要",
+    "refresh-unknown": "更新結果不明・再接続が必要",
+  };
+  el("automationConnection").textContent =
+    "無人運用用GitHub: " + (states[connection?.state] || "要確認");
   const run = view.run;
   el("automationStatus").textContent =
     (config.enabled ? "自動登録有効" : "自動登録停止中") +
@@ -102,6 +111,16 @@ async function update(body) {
     const result = await response.json();
     if (!response.ok)
       throw Error(result.error || "自動登録の状態を取得できません");
+    if (result.authorizeUrl) {
+      const url = new URL(result.authorizeUrl);
+      if (
+        url.origin !== "https://github.com" ||
+        url.pathname !== "/login/oauth/authorize"
+      )
+        throw Error("認可先が不正です");
+      window.location.assign(url.href);
+      return;
+    }
     render(result);
   } catch (error) {
     el("automationStatus").textContent = error.message;
@@ -138,3 +157,22 @@ el("automationStop").onclick = () => update({ action: "stop" });
 el("automationSettings").addEventListener("toggle", () => {
   if (el("automationSettings").open) update();
 });
+
+el("automationConnect").onclick = async () => {
+  if (
+    await confirmAction(
+      "このアプリ専用のGitHub認可を、ログアウト後も自動登録に利用します。サーバーに更新用トークンを保存し、失効時は停止します。GitHubの認可画面へ進みますか？",
+      "無人運用用GitHubを認可",
+    )
+  )
+    await update({ action: "connect" });
+};
+el("automationDisconnect").onclick = async () => {
+  if (
+    await confirmAction(
+      "自動登録を停止し、このアプリが保持する無人運用用の接続情報を削除します。GitHub側の認可自体を取り消す場合はGitHubの設定をご利用ください。",
+      "接続を解除",
+    )
+  )
+    await update({ action: "disconnect" });
+};

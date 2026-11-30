@@ -1,3 +1,4 @@
+import { storeAutomationGrant } from "../src/automation-connection.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ownerId } from "../src/github.js";
@@ -225,12 +226,25 @@ test("ページネーションと件数を照合し、応答欠落や総数変�
   );
 });
 const now = Date.parse("2026-11-30T03:00:00Z");
-test('自動登録もAPIと同じ無通信期限・失効世代を適用する',async()=>{
-  const store=storage();await store.put('automation:config',{enabled:true,project:'p'});
-  await store.put('session',{owner:ownerId,expires:now+3_600_000,lastActivity:now-1_800_000,generation:'1'});
-  let called=false;
-  const result=await runTaskAutomation({},store,{now,collect:async()=>{called=true;return {candidates:[],notice:[]};}});
-  assert.equal(called,false);assert.match(result.error,/再ログイン/);
+test("画面ログインが残っていても専用認可なしでは自動登録しない", async () => {
+  const store = storage();
+  await store.put("automation:config", { enabled: true, project: "p" });
+  await store.put("session", {
+    owner: ownerId,
+    expires: now + 3_600_000,
+    lastActivity: now - 1_800_000,
+    generation: "1",
+  });
+  let called = false;
+  const result = await runTaskAutomation({}, store, {
+    now,
+    collect: async () => {
+      called = true;
+      return { candidates: [], notice: [] };
+    },
+  });
+  assert.equal(called, false);
+  assert.match(result.error, /再認可/);
 });
 test("メールの明確な依頼だけを選び、受付済み・古い情報・保留を自動登録しない", async () => {
   const group = {
@@ -287,7 +301,7 @@ test("Driveは本人の明記された次作業だけ。後日の完了・矛盾
   source.facts = [{ ...fact, personal: false }];
   assert.equal((await driveTaskCandidates([source], now)).length, 0);
 });
-test("ログイン期限切れのCronは資料取得・GitHub書込みをせず、停止は接続消失後も可能", async () => {
+test("専用認可なしのCronは資料取得・GitHub書込みをせず、停止は接続消失後も可能", async () => {
   const store = storage();
   await store.put("automation:config", { enabled: true, project: "p" });
   let called = false;
@@ -299,7 +313,64 @@ test("ログイン期限切れのCronは資料取得・GitHub書込みをせず�
     },
   });
   assert.equal(called, false);
-  assert.match(result.error, /再ログイン/);
+  assert.match(result.error, /再認可/);
   await stopAutomation(store);
   assert.equal((await store.get("automation:config")).enabled, false);
+});
+
+test("ログインなしの毎時実行で100件より後の候補へ進み、再起動後も二重登録しない", async () => {
+  const store = storage(),
+    api = remote();
+  const env = {
+    PROJECT_CONFIG: JSON.stringify({
+      projects: [{ project: "project", mode: "production" }],
+    }),
+  };
+  const send = async () => Response.json({ node_id: ownerId });
+  await storeAutomationGrant(
+    env,
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    now,
+  );
+  await store.put("automation:config", { enabled: true, project: "project" });
+  const candidates = [
+    ...Array.from({ length: 100 }, (_, i) => ({
+      ...candidate,
+      id: "review-" + i,
+      ready: false,
+    })),
+    { ...candidate, ready: true },
+  ];
+  const collect = async () => ({ candidates, notice: [] });
+  const first = await runTaskAutomation(env, store, {
+    now,
+    send,
+    collect,
+    request: api.request,
+  });
+  assert.equal(first.nextCandidateOffset, 100);
+  assert.equal(api.writes, 0);
+  await runTaskAutomation(env, store, {
+    now: now + 3600000,
+    send,
+    collect,
+    request: api.request,
+  });
+  assert.equal(api.writes, 1);
+  await runTaskAutomation(env, store, {
+    now: now + 7200000,
+    send,
+    collect,
+    request: api.request,
+  });
+  assert.equal(api.writes, 1);
+  assert.equal(await store.get("session"), undefined);
 });

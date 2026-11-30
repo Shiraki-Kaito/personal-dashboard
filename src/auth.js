@@ -1,3 +1,4 @@
+import { storeAutomationGrant } from "./automation-connection.js";
 import { ownerId } from "./github.js";
 const flowCookie = "__Host-dashboard_flow",
   sessionCookie = "__Host-dashboard_session";
@@ -41,7 +42,7 @@ function redirect(url, cookies) {
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });
 }
-export async function login(request, env, storage, send = fetch) {
+export async function login(request, env, storage, send = fetch, purpose = "login") {
   if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
     return new Response("GitHub OAuth の設定待ちです。", { status: 503 });
   const url = new URL(request.url);
@@ -49,12 +50,12 @@ export async function login(request, env, storage, send = fetch) {
   if (url.pathname === "/auth/login") {
     const verifier = random(),
       state = random();
-    await storage.put("auth:flow", {key:await digest(state + "." + verifier),expires:Date.now()+600000});
+    await storage.put("auth:flow", {key:await digest(state + "." + verifier),expires:Date.now()+600000,purpose});
     const auth = new URL("https://github.com/login/oauth/authorize");
     auth.search = new URLSearchParams({
       client_id: env.GITHUB_CLIENT_ID,
       redirect_uri: callback,
-      scope: "project",
+      scope: purpose === "automation" ? "project offline_access" : "project",
       login: "Shiraki-Kaito",
       state,
       code_challenge: await digest(verifier),
@@ -88,7 +89,13 @@ export async function login(request, env, storage, send = fetch) {
     }),
   });
   const grant = await exchange.json();
-  if (!exchange.ok || !grant.access_token || grant.scope !== "project")
+  if (flow.purpose === "automation") {
+    if (!exchange.ok) return new Response("自動登録用GitHub認可をやり直してください", {status:403});
+    await storeAutomationGrant(env, storage, grant, send);
+    return redirect("/", [cookie(flowCookie, "", 0)]);
+  }
+  const scopes = String(grant.scope || "").split(/[ ,]+/);
+  if (!exchange.ok || !grant.access_token || !scopes.includes("project") || scopes.some(scope=>!["project","offline_access"].includes(scope)))
     return new Response("project 権限で再認可してください", { status: 403 });
   const identity = await send("https://api.github.com/user", {
     headers: {

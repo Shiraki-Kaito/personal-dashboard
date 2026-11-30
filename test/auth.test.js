@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { login, authorized, logout } from "../src/auth.js";
 import { ownerId } from "../src/github.js";
 const env = { GITHUB_CLIENT_ID: "test", GITHUB_CLIENT_SECRET: "fixture" };
-async function flow(nodeId) {
+async function flow(nodeId, scope = "project") {
   const data = new Map(),
     storage = {
       get: (k) => data.get(k),
@@ -28,7 +28,7 @@ async function flow(nodeId) {
     Response.json(
       url.endsWith("/user")
         ? { node_id: nodeId }
-        : { scope: "project", access_token: "fixture" },
+        : { scope, access_token: "fixture" },
     ),
   );
   return { response, storage, data };
@@ -99,4 +99,9 @@ test('外部IdPでの失効・異なる本人・障害を再照合して拒否�
   if(mode==='network')await assert.rejects(authorized(request,f.storage,{},send));
   else assert.equal(!!await authorized(request,f.storage,{},send),mode==='ok');
  }
+});
+
+test('追加認可済みでも通常ログインでき、余分なリポジトリ権限は受け入れない',async()=>{
+ assert.equal((await flow(ownerId,'project offline_access')).response.status,303);
+ assert.equal((await flow(ownerId,'project,repo')).response.status,403);
 });

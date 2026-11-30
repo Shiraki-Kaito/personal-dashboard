@@ -1,3 +1,4 @@
+import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
 import {automationView,saveAutomation,stopAutomation,runTaskAutomation} from './task-automation.js';
@@ -119,7 +120,8 @@ export class Dashboard extends DurableObject {
         await queueAllSlackSync(this.ctx.storage);
         await refreshScheduledNotes(this.ctx.storage);
         await runHourlyDrive(this.env, this.ctx.storage);
-        await runTaskAutomation(this.env,this.ctx.storage);
+        const automationRun=await runTaskAutomation(this.env,this.ctx.storage);
+        if(automationRun?.error)await recordMonitorSignal(this.ctx.storage,"scheduled");
       } catch (error) {
         await recordMonitorSignal(this.ctx.storage, "scheduled");
         throw error;
@@ -341,7 +343,14 @@ export class Dashboard extends DurableObject {
       if (action === "security") return Response.json({events:((await storage.get("security:audit")) || []).filter(event=>event.at > Date.now()-7*24*60*60*1000),monitoring:await monitoringView(this.env,storage)});
       if(action==='automation') {
         if(request.method==='POST') {
-          if(input.action==='configure')await saveAutomation(this.env,storage,input,transport(session.token));
+          if(input.action==='connect') {
+            const start=await login(new Request(new URL('/auth/login',request.url)),this.env,storage,fetch,'automation');
+            if(start.status!==303)return start;
+            const headers=new Headers(start.headers);headers.delete('Location');
+            return Response.json({authorizeUrl:start.headers.get('Location')},{headers});
+          }
+          else if(input.action==='disconnect') {await stopAutomation(storage);await disconnectAutomation(storage);}
+          else if(input.action==='configure')await saveAutomation(this.env,storage,input,transport(session.token));
           else if(input.action==='stop')await stopAutomation(storage);
           else if(input.action==='run')await runTaskAutomation(this.env,storage,{force:true});
           else throw new InputError('自動登録の操作が不正です');

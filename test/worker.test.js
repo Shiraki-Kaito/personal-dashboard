@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation",
+      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection",
       "github",
       "sync",
       "catalog",
@@ -288,6 +288,16 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       .find((x) => x.startsWith("__Host-dashboard_session"))
       .split(";")[0];
     assert.equal(await (await request("/")).text(), "private dashboard");
+    for(const action of ['connect','disconnect','configure','run','stop'])
+      assert.equal((await request('/api/automation',{action},'https://other.test')).status,403);
+    const backgroundStart=await request('/api/automation',{action:'connect'});
+    assert.equal(backgroundStart.status,200);
+    assert.ok(backgroundStart.headers.get('set-cookie').includes('HttpOnly'));
+    const backgroundUrl=new URL((await backgroundStart.json()).authorizeUrl);
+    assert.equal(backgroundUrl.origin,'https://github.com');
+    assert.equal(backgroundUrl.searchParams.get('scope'),'project offline_access');
+    assert.equal((await request('/api/automation',{action:'disconnect'})).status,200);
+
     for (const action of ["reviewBody","timingView","saveTiming","timingCalendar","timingCleanupView","cleanupTimings","saveCase","splitCase","manageSplit"]) {
       assert.equal((await request("/api/agenda",{action},"https://other.test")).status,403);
       assert.equal((await request("/api/agenda",{action})).status,409);
