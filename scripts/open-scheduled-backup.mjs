@@ -1,15 +1,29 @@
 // 秘密鍵は標準入力だけから受け取り、引数・画面・ログへ出さない。
 import './check-runtime.mjs';
-import {readFile,stat,writeFile} from 'node:fs/promises';
+import {open,writeFile} from 'node:fs/promises';
 import {openScheduledBackup} from '../src/scheduled-backup.js';
 import {assertBackupEnvelope} from '../public/backup-format.js';
 try {
   const [input,output,...extra]=process.argv.slice(2);
   if(!input || !output || extra.length || process.stdin.isTTY)throw Error();
-  if((await stat(input)).size>12*1024*1024)throw Error();
+  const maximumBytes=12*1024*1024;
+  const handle=await open(input,'r');
+  let encrypted;
+  try {
+    // 同じハンドルから上限+1バイトまで読み、差替えや読み込み途中の増大を制限する。
+    const buffer=Buffer.alloc(maximumBytes+1);
+    let total=0;
+    while(total<buffer.length){
+      const {bytesRead}=await handle.read(buffer,total,buffer.length-total,null);
+      if(bytesRead===0)break;
+      total+=bytesRead;
+    }
+    if(total>maximumBytes)throw Error();
+    encrypted=buffer.subarray(0,total).toString('utf8');
+  } finally {await handle.close();}
   let secret='';
   for await(const chunk of process.stdin){secret+=chunk.toString('utf8');if(secret.length>100)throw Error();}
-  const backup=await openScheduledBackup(await readFile(input,'utf8'),secret.trim());
+  const backup=await openScheduledBackup(encrypted,secret.trim());
   secret='';
   assertBackupEnvelope(backup);
   await writeFile(output,JSON.stringify(backup),{flag:'wx',mode:0o600});
