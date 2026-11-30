@@ -20,6 +20,7 @@
     <script type="module" src="/motion-ui.js?v=confirm1"></script>
     <script type="module" src="/home-ui.js?v=compact1"></script>
     <script type="module" src="/backup-ui.js?v=meetings1"></script>
+    <script type="module" src="/task-automation-ui.js"></script>
     <script type="module" src="/agenda-ui.js?v=compact1"></script>
     <script type="module" src="/notes-ui.js?v=draft-backup1"></script>
     <script type="module" src="/health-ui.js?v=recovery1"></script>
@@ -1106,6 +1107,21 @@
           </p>
         </section>
         <section class="settings-section">
+          <details id="automationSettings"><summary>Drive・メールからGitHubへ自動登録</summary>
+            <p>選んだ取得対象から、明確な依頼・本人のNext Actionだけを本人所有の非公開Projectへ登録します。根拠の一部と元情報へのリンクをGitHubに保存します。曖昧なものは確認待ちです。</p>
+            <p>毎時実行・1回最大5件。GitHubログインの期限内だけ動作し、ログアウト・期限切れで停止します。期限はタスク本文へ記録し、Projectの期限フィールドは自動設定しません。</p>
+            <form id="automationForm">
+              <p><label>登録先Project <select id="automationProject"></select></label></p>
+              <p><label>Drive資料での本人表記 <input id="automationReporter" maxlength="40" /></label></p>
+              <fieldset><legend>対象メールアカウント</legend><div id="automationAccounts"></div></fieldset>
+              <fieldset><legend>対象Drive資料（最大3件）</legend><div id="automationSources"></div></fieldset>
+              <p><label><input id="automationEnabled" type="checkbox" />自動登録を有効にする</label></p>
+              <button class="button button-small" type="submit">設定を保存</button>
+              <button class="button button-small" type="button" id="automationRun">今すぐ調査・登録</button>
+              <button class="button button-small" type="button" id="automationStop">自動登録を停止</button>
+            </form>
+            <p id="automationStatus" role="status">設定を開くと状態を取得します。</p><div id="automationResults"></div>
+          </details>
           <h3>バックアップと復元</h3>
           <p>
             未同期操作・Drive一覧・未確認・取得済みメールの抜粋・確認記録・予定登録記録・重要メール設定を保存します。認証情報は含みません。私的なメール情報を含むため、手元で安全に保管してください。Googleの元メール・予定そのものを複製する機能ではありません。

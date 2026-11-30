@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor",
+      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation",
       "github",
       "sync",
       "catalog",
@@ -206,6 +206,8 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal((await request("/manifest.webmanifest", {})).status, 401);
     assert.equal((await request("/api/drive")).status, 401);
     assert.equal((await request("/api/security")).status,401);
+    assert.equal((await request("/api/automation")).status,401);
+    assert.equal((await request("/api/automation",{action:'run'})).status,401);
     assert.equal((await request("/backup-crypto.js")).status,401);
     assert.equal((await request("/api/meetings")).status, 401);
     assert.equal((await request("/api/meetings",{action:"save"})).status, 401);

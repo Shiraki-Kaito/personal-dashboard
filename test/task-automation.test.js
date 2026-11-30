@@ -1,0 +1,298 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ownerId } from "../src/github.js";
+import {
+  registerCandidate,
+  registrationInventory,
+} from "../src/task-registration.js";
+import {
+  mailTaskCandidates,
+  driveTaskCandidates,
+} from "../src/task-sources.js";
+import { runTaskAutomation, stopAutomation } from "../src/task-automation.js";
+const storage = () => {
+  const data = new Map();
+  return {
+    get: async (key) => structuredClone(data.get(key)),
+    put: async (key, value) => data.set(key, structuredClone(value)),
+    list: async ({ prefix }) =>
+      new Map([...data].filter(([key]) => key.startsWith(prefix))),
+  };
+};
+const candidate = {
+  id: "source-hash",
+  title: "試験タスク",
+  evidence: "提出依頼",
+  due: "2026-12-01",
+  sourceUrl: "https://example.test/source",
+};
+function remote() {
+  let items = [],
+    writes = 0,
+    lost = false,
+    publicProject = false,
+    failRead = false;
+  return {
+    get items() {
+      return items;
+    },
+    get writes() {
+      return writes;
+    },
+    set lost(value) {
+      lost = value;
+    },
+    set public(value) {
+      publicProject = value;
+    },
+    set failRead(value) {
+      failRead = value;
+    },
+    async request(query, variables) {
+      if (query.startsWith("mutation")) {
+        writes++;
+        items.push({
+          id: "created",
+          isArchived: false,
+          content: { title: variables.input.title, body: variables.input.body },
+        });
+        if (lost) throw Error("response lost");
+        return { addProjectV2DraftIssue: { projectItem: { id: "created" } } };
+      }
+      if (failRead) throw Error("read unavailable");
+      return {
+        viewer: { id: ownerId },
+        node: {
+          id: variables.project,
+          owner: { id: ownerId },
+          public: publicProject,
+          items: {
+            totalCount: items.length,
+            nodes: items,
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      };
+    },
+  };
+}
+test("GitHub作成を再取得で照合し、二重クリック・再起動でも同じ元情報を再登録しない", async () => {
+  const store = storage(),
+    api = remote();
+  const result = await registerCandidate(
+    store,
+    "project",
+    candidate,
+    api.request,
+  );
+  assert.equal(result.phase, "confirmed");
+  assert.equal(result.itemId, "created");
+  assert.match(api.items[0].content.body, /期限: 2026-12-01/);
+  await registerCandidate(store, "project", candidate, api.request);
+  assert.equal(api.writes, 1);
+});
+test("作成後の応答消失は識別子で照合し、結果不明の不存在時にも再送しない", async () => {
+  const store = storage(),
+    api = remote();
+  api.lost = true;
+  assert.equal(
+    (await registerCandidate(store, "project", candidate, api.request)).phase,
+    "confirmed",
+  );
+  assert.equal(api.writes, 1);
+  const missing = storage();
+  await missing.put("automation:registration:project:source-hash", {
+    operationId: "unknown",
+    phase: "unknown",
+  });
+  assert.equal(
+    (await registerCandidate(missing, "project", candidate, api.request)).phase,
+    "unknown",
+  );
+  assert.equal(api.writes, 1);
+});
+test("ローカル登録履歴を失っても元情報IDから回収し、GitHub変更は上書きしない", async () => {
+  const api = remote();
+  await registerCandidate(storage(), "project", candidate, api.request);
+  assert.equal(
+    (await registerCandidate(storage(), "project", candidate, api.request))
+      .phase,
+    "confirmed",
+  );
+  api.items[0].content.title = "GitHubで変更したタイトル";
+  assert.equal(
+    (await registerCandidate(storage(), "project", candidate, api.request))
+      .phase,
+    "conflict",
+  );
+  assert.equal(api.writes, 1);
+});
+test("反映遅延で直後に見えない場合、次の照合で回収して再作成しない", async () => {
+  const store = storage(),
+    api = remote();
+  let hide = true;
+  const request = async (query, variables) => {
+    const result = await api.request(query, variables);
+    if (!query.startsWith("mutation") && api.writes && hide) {
+      hide = false;
+      result.node.items = {
+        totalCount: 0,
+        nodes: [],
+        pageInfo: { hasNextPage: false },
+      };
+    }
+    return result;
+  };
+  assert.equal(
+    (await registerCandidate(store, "project", candidate, request)).phase,
+    "unknown",
+  );
+  assert.equal(
+    (await registerCandidate(store, "project", candidate, request)).phase,
+    "confirmed",
+  );
+  assert.equal(api.writes, 1);
+});
+test("公開先・取得障害・保存障害では作成しない。同名既存項目も止める", async () => {
+  const api = remote();
+  api.public = true;
+  await assert.rejects(
+    registerCandidate(storage(), "project", candidate, api.request),
+  );
+  assert.equal(api.writes, 0);
+  api.public = false;
+  api.failRead = true;
+  await assert.rejects(
+    registerCandidate(storage(), "project", candidate, api.request),
+  );
+  assert.equal(api.writes, 0);
+  api.failRead = false;
+  await assert.rejects(
+    registerCandidate(
+      {
+        get: async () => null,
+        put: async () => {
+          throw Error("disk");
+        },
+      },
+      "project",
+      candidate,
+      api.request,
+    ),
+  );
+  assert.equal(api.writes, 0);
+  api.items.push({
+    id: "existing",
+    content: { title: candidate.title, body: "" },
+  });
+  assert.equal(
+    (await registerCandidate(storage(), "project", candidate, api.request))
+      .phase,
+    "duplicate-review",
+  );
+  assert.equal(api.writes, 0);
+});
+test("ページネーションと件数を照合し、応答欠落や総数変更を拒否する", async () => {
+  let calls = 0;
+  const request = async (_query, variables) => {
+    calls++;
+    return {
+      viewer: { id: ownerId },
+      node: {
+        id: "p",
+        owner: { id: ownerId },
+        public: false,
+        items: {
+          totalCount: 2,
+          nodes: [{ id: variables.cursor ? "b" : "a" }],
+          pageInfo: { hasNextPage: !variables.cursor, endCursor: "cursor" },
+        },
+      },
+    };
+  };
+  assert.equal((await registrationInventory("p", request)).length, 2);
+  assert.equal(calls, 2);
+  await assert.rejects(
+    registrationInventory("p", async () => ({
+      viewer: { id: ownerId },
+      node: {
+        id: "p",
+        owner: { id: ownerId },
+        public: false,
+        items: { totalCount: 3, nodes: [], pageInfo: { hasNextPage: false } },
+      },
+    })),
+  );
+});
+const now = Date.parse("2026-11-30T03:00:00Z");
+test("メールの明確な依頼だけを選び、受付済み・古い情報・保留を自動登録しない", async () => {
+  const group = {
+    caseKey: "case",
+    label: "案件",
+    caseState: { status: "open" },
+    currentSources: [
+      {
+        accountId: "a",
+        messageId: "m",
+        title: "書類提出",
+        suggestion: { hasReceiptStatement: false },
+      },
+    ],
+    proposalTimings: [
+      {
+        accountId: "a",
+        kind: "deadline",
+        confirmed: true,
+        date: "2026-12-01",
+        action: "履歴書を提出する",
+        evidence: "提出期限",
+      },
+    ],
+    entries: [{ accountId: "a", sourceStale: false, contentLimited: false }],
+    latestAt: "2026-11-30T00:00:00Z",
+  };
+  const home = {
+    accounts: [{ id: "a", email: "fixture@example.test" }],
+    groups: [group],
+  };
+  assert.equal((await mailTaskCandidates(home, ["a"], now))[0].ready, true);
+  group.currentSources[0].suggestion.hasReceiptStatement = true;
+  assert.equal((await mailTaskCandidates(home, ["a"], now))[0].ready, false);
+  group.caseState.status = "hold";
+  assert.equal((await mailTaskCandidates(home, ["a"], now)).length, 0);
+});
+test("Driveは本人の明記された次作業だけ。後日の完了・矛盾・担当不明・読取不足を除く", async () => {
+  const fact = {
+    text: "原稿を修正する",
+    taskKey: "原稿",
+    kind: "next",
+    personal: true,
+    date: "2026-11-30",
+    path: "本人/Next Action",
+  };
+  const source = { id: "doc", status: "read", checks: [], facts: [fact] };
+  assert.equal((await driveTaskCandidates([source], now))[0].ready, true);
+  source.checks = [{ message: "partial" }];
+  assert.equal((await driveTaskCandidates([source], now))[0].ready, false);
+  source.checks = [];
+  source.facts.push({ ...fact, kind: "done" });
+  assert.equal((await driveTaskCandidates([source], now))[0].ready, false);
+  source.facts = [{ ...fact, personal: false }];
+  assert.equal((await driveTaskCandidates([source], now)).length, 0);
+});
+test("ログイン期限切れのCronは資料取得・GitHub書込みをせず、停止は接続消失後も可能", async () => {
+  const store = storage();
+  await store.put("automation:config", { enabled: true, project: "p" });
+  let called = false;
+  const result = await runTaskAutomation({}, store, {
+    now,
+    collect: async () => {
+      called = true;
+      throw Error("unexpected");
+    },
+  });
+  assert.equal(called, false);
+  assert.match(result.error, /再ログイン/);
+  await stopAutomation(store);
+  assert.equal((await store.get("automation:config")).enabled, false);
+});

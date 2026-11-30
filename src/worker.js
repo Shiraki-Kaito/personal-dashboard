@@ -1,5 +1,6 @@
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
+import {automationView,saveAutomation,stopAutomation,runTaskAutomation} from './task-automation.js';
 import { searchNotes } from "./notes-search.js";
 import { noteDrafts } from "./note-drafts.js";
 import { noteTaskLinksView, changeNoteTaskLink } from "./note-task-links.js";
@@ -85,6 +86,7 @@ const actions = new Set([
   "meetings",
   "session",
   "security",
+  "automation",
   "notes",
   "health",
   "slack",
@@ -117,6 +119,7 @@ export class Dashboard extends DurableObject {
         await queueAllSlackSync(this.ctx.storage);
         await refreshScheduledNotes(this.ctx.storage);
         await runHourlyDrive(this.env, this.ctx.storage);
+        await runTaskAutomation(this.env,this.ctx.storage);
       } catch (error) {
         await recordMonitorSignal(this.ctx.storage, "scheduled");
         throw error;
@@ -276,6 +279,7 @@ export class Dashboard extends DurableObject {
         "/backup-ui.js",
         "/backup-format.js",
         "/backup-crypto.js",
+        "/task-automation-ui.js",
         "/style.css",
         "/workspace-design.css",
         "/drive-ui.js",
@@ -296,7 +300,7 @@ export class Dashboard extends DurableObject {
     if (!pathname.startsWith("/api/") || !actions.has(action))
       return new Response(null, { status: 404 });
     if (
-      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings"].includes(action)
+      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings", "automation"].includes(action)
         ? !["GET", "POST"].includes(request.method)
         : request.method !== (["state", "health", "session", "security"].includes(action) ? "GET" : "POST")
     )
@@ -335,6 +339,15 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if (action === "security") return Response.json({events:((await storage.get("security:audit")) || []).filter(event=>event.at > Date.now()-7*24*60*60*1000),monitoring:await monitoringView(this.env,storage)});
+      if(action==='automation') {
+        if(request.method==='POST') {
+          if(input.action==='configure')await saveAutomation(this.env,storage,input,transport(session.token));
+          else if(input.action==='stop')await stopAutomation(storage);
+          else if(input.action==='run')await runTaskAutomation(this.env,storage,{force:true});
+          else throw new InputError('自動登録の操作が不正です');
+        }
+        return Response.json(await automationView(this.env,storage));
+      }
       if (action === "session") return Response.json({expiresAt:session.expires});
       if (action === "health") return Response.json(await healthView(this.env, storage));
       if (action === "notes") {

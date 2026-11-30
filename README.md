@@ -154,3 +154,5 @@ Drive下部のメンバー「追加・編集」で、名前と任意のメール
 ## セキュリティ検証の状況
 
 厳格版の対策は[SEC対応表](security/control-matrix.md)、[検証記録](security/verification-report.md)、[運用手順](security/operations.md)で管理しています。管理者MFAなどの未確認事項があり、ASVS L2準拠や厳格版の全完了を表すものではありません。今回候補の本番反映は保留です。
+
+Drive・メールからGitHubへの自動タスク登録（候補版・本番未反映）の設定、抽出条件、実API検証と制約は [利用・検証記録](docs/task-automation.md) を参照してください。
