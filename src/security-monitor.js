@@ -1,10 +1,12 @@
+import { gmailNotificationStatus, sendGmailNotification } from "./notification-gmail.js";
 // 通知状態はDOの直列処理内で更新する。本文やアカウント識別子を受け取らない。
 const storeKey = 'security:monitor';
 const minute = 60_000;
 const windowMs = 5 * minute;
 const cooldownMs = 24 * 60 * minute;
 const retentionMs = 7 * cooldownMs;
-const deliveryTimeoutMs = 8_000;
+// Gmailは更新・本人照合・送信の各8秒に、状態保存の余裕を加える。
+const deliveryTimeoutMs = 30_000;
 const rules = {
   denied: {threshold:20, label:'認証・認可の拒否が増加しています'},
   volume: {threshold:300, label:'APIの取得回数が増加しています'},
@@ -43,23 +45,27 @@ function configured(env) {
 }
 export async function monitoringView(env,storage,now=Date.now()) {
   const state = await load(storage,now);
-  return {configured:configured(env),alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
+  const gmail=await gmailNotificationStatus(env,storage);
+  return {configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
     limits:'5分で認証拒否20回・取得300回・サーバーエラー5回、定期処理失敗1回。同種通知は24時間に1件（暫定）。'};
 }
-export async function deliverSecurityAlert(env,storage,now=Date.now()) {
+export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=false,send=fetch}={}) {
   const state = await load(storage,now);
   // 無通知設定でも毎時掃除し、期限を過ぎた警告を残し続けない。
   await storage.put(storeKey,state);
-  if (!configured(env)) return;
-  const alert = state.alerts.find(item=>item.status==='pending' && item.nextAt<=now);
+  const gmail=env.SECURITY_ALERTS_ENABLED==='true' && env.SECURITY_ALERT_PROVIDER==='gmail' && (await gmailNotificationStatus(env,storage)).connected;
+  if (env.SECURITY_ALERT_PROVIDER==='gmail' ? !gmail : !configured(env)) return;
+  if(!onlyTest && state.lastDeliveryAttempt && now-state.lastDeliveryAttempt<60*minute)return;
+  const alert = state.alerts.find(item=>item.status==='pending' && item.nextAt<=now && (!onlyTest || item.kind==='test'));
   if (!alert) return;
   // 外部送信の直前に結果不明を保存。再起動・応答消失で無条件に再送しない。
-  alert.status='unknown'; alert.attempts++; alert.lastAttempt=now;
+  alert.status='unknown'; alert.attempts++; alert.lastAttempt=now;state.lastDeliveryAttempt=now;
   await storage.put(storeKey,state);
+  const deliver=message=>gmail ? sendGmailNotification(env,storage,message,now,send) : env.SECURITY_EMAIL.send(message);
   let timer;
   try {
     const result = await Promise.race([
-      env.SECURITY_EMAIL.send({from:env.SECURITY_ALERT_FROM,to:env.SECURITY_ALERT_TO,
+      deliver({from:env.SECURITY_ALERT_FROM,to:env.SECURITY_ALERT_TO,
         subject:'personal-dashboard: セキュリティ・障害通知',
         text:`${rules[alert.kind].label}\n検知日時: ${new Date(alert.createdAt).toISOString()}\n通知ID: ${alert.id}\n本人用サイトの接続と設定から状況を確認してください。\nこれは到達確認済みを意味しません。`}),
       new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('timeout')),deliveryTimeoutMs);}),

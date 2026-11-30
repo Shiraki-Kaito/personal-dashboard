@@ -138,6 +138,23 @@ export async function runTaskAutomation(
       run.notice.push(
         "候補100件の上限を超えています。残りは次回以降の確認が必要です。",
       );
+    const currentIds = new Set(
+      result.candidates.map((candidate) => candidate.id),
+    );
+    const orphanRecords = [...entries.values()]
+      .filter(
+        (record) =>
+          record.project === config.project &&
+          record.phase !== "confirmed" &&
+          !currentIds.has(record.candidateId),
+      )
+      .sort(
+        (a, b) =>
+          (a.lastCheckedAt || a.createdAt || 0) -
+          (b.lastCheckedAt || b.createdAt || 0),
+      );
+    const candidateBudget =
+      maximumRegistrations - (orphanRecords.length ? 1 : 0);
     let processed = 0;
     const api = request || transport(token);
     // 固定の先頭100件や確認待ち5件で後続が永久に止まらないよう、次回の開始点を保存する。
@@ -149,7 +166,7 @@ export async function runTaskAutomation(
     ];
     let visited = 0;
     for (const candidate of ordered.slice(0, maximumCandidates)) {
-      if (processed >= maximumRegistrations) break;
+      if (processed >= candidateBudget) break;
       visited++;
       let phase = "review",
         itemId = null;
@@ -188,13 +205,7 @@ export async function runTaskAutomation(
     run.nextCandidateOffset =
       (offset + visited) % Math.max(1, result.candidates.length);
     // 元メールが一覧外でも結果不明の作成を照合できるよう残す。
-    for (const record of entries.values()) {
-      if (
-        record.project !== config.project ||
-        record.phase === "confirmed" ||
-        run.candidates.some((item) => item.id === record.candidateId)
-      )
-        continue;
+    for (const record of orphanRecords) {
       if (processed >= maximumRegistrations) break;
       const registered = await registerCandidate(
         storage,

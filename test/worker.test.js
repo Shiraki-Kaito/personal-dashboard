@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection",
+      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection", "notification-gmail",
       "github",
       "sync",
       "catalog",
@@ -323,7 +323,10 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       );
     assert.equal((await request("/api/notes", {action:"configure"}, "https://other.test")).status, 403);
     assert.equal((await request("/api/health", {})).status, 405);
-    assert.equal((await request("/api/security",{})).status,405);
+    assert.equal((await request("/api/security",{})).status,409);
+    assert.equal((await request("/api/security",{action:"testNotification"},"https://other.test")).status,403);
+    assert.equal((await request("/auth/notifications/start",{},"https://other.test")).status,403);
+    assert.equal((await request("/api/security",{action:"testNotification"})).status,409);
     const monitor = (await (await request("/api/security")).json()).monitoring;
     assert.equal(monitor.configured,false);
     assert.equal(monitor.alerts.some(item=>item.kind==='denied'),true);

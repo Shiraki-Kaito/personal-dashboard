@@ -1,0 +1,233 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  gmailNotificationConnect,
+  gmailNotificationStatus,
+  sendGmailNotification,
+  disconnectGmailNotification,
+} from "../src/notification-gmail.js";
+import {
+  recordMonitorSignal,
+  deliverSecurityAlert,
+  monitoringView,
+} from "../src/security-monitor.js";
+const email = "fictional-notification-fixture@gmail.com";
+const env = {
+  GOOGLE_CLIENT_ID: "123-fixture.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "fixture",
+  SECURITY_ALERT_TO: email,
+  SECURITY_ALERTS_ENABLED: "true",
+  SECURITY_ALERT_PROVIDER: "gmail",
+};
+const grant = {
+  access_token: "fixture-token",
+  refresh_token: "fixture-refresh",
+  expires_in: 3600,
+  scope:
+    "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email",
+};
+function storage() {
+  const data = new Map();
+  return {
+    get: async (k) => structuredClone(data.get(k)),
+    put: async (k, v) => data.set(k, structuredClone(v)),
+    delete: async (k) => data.delete(k),
+  };
+}
+async function connect(store, send) {
+  const session = { key: "fixture-session" };
+  const start = await gmailNotificationConnect(
+    new Request("https://unit.test/auth/notifications/start", {
+      method: "POST",
+    }),
+    env,
+    store,
+    session,
+    send,
+  );
+  const auth = new URL((await start.json()).authorizationUrl);
+  assert.equal(auth.searchParams.get("scope"), grant.scope);
+  assert.equal(auth.searchParams.get("code_challenge_method"), "S256");
+  const request = new Request(
+    "https://unit.test/auth/google/callback?code=fixture&state=" +
+      auth.searchParams.get("state"),
+  );
+  return {
+    response: await gmailNotificationConnect(
+      request,
+      env,
+      store,
+      session,
+      send,
+    ),
+    request,
+    session,
+  };
+}
+function remote() {
+  const calls = [];
+  return {
+    calls,
+    send: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url).includes("/token")) return Response.json(grant);
+      if (String(url).endsWith("/userinfo"))
+        return Response.json({ email, verified_email: true });
+      return Response.json({ id: "fixture-message" });
+    },
+  };
+}
+test("通知専用認可は送信と本人確認だけを要求し、再利用・別セッションを拒否する", async () => {
+  const store = storage(),
+    api = remote();
+  const flow = await connect(store, api.send);
+  assert.equal(flow.response.status, 303);
+  assert.equal((await gmailNotificationStatus(env, store)).connected, true);
+  assert.doesNotMatch(
+    JSON.stringify(await gmailNotificationStatus(env, store)),
+    /fixture-token|fixture-refresh|gmail.com/,
+  );
+  await assert.rejects(
+    gmailNotificationConnect(flow.request, env, store, flow.session, api.send),
+  );
+  const another = storage();
+  await another.put("security:gmailFlow", {
+    state: "s",
+    expires: Date.now() + 60000,
+    sessionKey: "other",
+  });
+  await assert.rejects(
+    gmailNotificationConnect(
+      new Request("https://unit.test/auth/google/callback?state=s&code=x"),
+      env,
+      another,
+      flow.session,
+      api.send,
+    ),
+  );
+  await disconnectGmailNotification(store);
+  assert.equal((await gmailNotificationStatus(env, store)).connected, false);
+});
+test("別アカウント・未検証メール・不正宛先・権限不足を拒否する", async () => {
+  for (const profile of [
+    { email: "other@gmail.com", verified_email: true },
+    { email, verified_email: false },
+  ]) {
+    const store = storage();
+    await assert.rejects(
+      connect(store, async (url) =>
+        String(url).includes("/token")
+          ? Response.json(grant)
+          : Response.json(profile),
+      ),
+    );
+    assert.equal((await gmailNotificationStatus(env, store)).connected, false);
+  }
+  await assert.rejects(
+    connect(storage(), async () =>
+      Response.json({
+        ...grant,
+        scope: "https://www.googleapis.com/auth/gmail.readonly",
+      }),
+    ),
+  );
+  assert.equal(
+    (
+      await gmailNotificationStatus(
+        { ...env, SECURITY_ALERT_TO: email + "\r\nBcc: other@gmail.com" },
+        storage(),
+      )
+    ).available,
+    false,
+  );
+});
+test("宛先を固定し、送信APIだけに固定通知を渡す。到達済みとは表示しない", async () => {
+  const store = storage(),
+    api = remote();
+  await connect(store, api.send);
+  api.calls.length = 0;
+  await recordMonitorSignal(store, "test");
+  await deliverSecurityAlert(env, store, Date.now(), {
+    onlyTest: true,
+    send: api.send,
+  });
+  assert.equal(api.calls.length, 1);
+  assert.match(api.calls[0].url, /\/messages\/send$/);
+  const raw = JSON.parse(api.calls[0].options.body).raw;
+  const mime = Buffer.from(raw, "base64url").toString("utf8");
+  assert.ok(mime.includes("To: " + email + "\r\n"));
+  assert.doesNotMatch(mime, /Bcc:|Cc:|fixture-token|fixture-refresh/);
+  const view = await monitoringView(env, store);
+  assert.equal(view.alerts[0].status, "accepted");
+  await deliverSecurityAlert(env, store, Date.now() + 3600000, {
+    onlyTest: true,
+    send: api.send,
+  });
+  assert.equal(api.calls.length, 1);
+  await assert.rejects(
+    sendGmailNotification(
+      env,
+      store,
+      { to: "other@gmail.com", subject: "test", text: "test" },
+      Date.now(),
+      api.send,
+    ),
+  );
+});
+test("送信応答消失は再送せず、期限切れトークンの更新失敗も再認可まで停止する", async () => {
+  const store = storage(),
+    api = remote();
+  await connect(store, api.send);
+  await recordMonitorSignal(store, "test");
+  let sends = 0;
+  const send = async () => {
+    sends++;
+    throw Error("fixture secret must not be stored");
+  };
+  await deliverSecurityAlert(env, store, Date.now(), { onlyTest: true, send });
+  await deliverSecurityAlert(env, store, Date.now() + 3600000, {
+    onlyTest: true,
+    send,
+  });
+  assert.equal(sends, 1);
+  assert.equal((await monitoringView(env, store)).alerts[0].status, "unknown");
+  const credential = await store.get("security:gmailCredential");
+  await store.put("security:gmailCredential", { ...credential, expires: 0 });
+  await assert.rejects(
+    sendGmailNotification(
+      env,
+      store,
+      { to: email, subject: "test", text: "test" },
+      Date.now(),
+      send,
+    ),
+  );
+  assert.equal((await gmailNotificationStatus(env, store)).connected, false);
+  assert.doesNotMatch(
+    JSON.stringify(await store.get("security:monitor")),
+    /fixture secret/,
+  );
+});
+test("試験通知は過去の本通知を送信せず、通常の送信も毎時1件に制限する", async () => {
+  const store = storage(),
+    api = remote();
+  await connect(store, api.send);
+  let now = Date.now();
+  await recordMonitorSignal(store, "scheduled", now);
+  await recordMonitorSignal(store, "test", now);
+  await deliverSecurityAlert(env, store, now, {
+    onlyTest: true,
+    send: api.send,
+  });
+  let state = await monitoringView(env, store, now);
+  assert.equal(
+    state.alerts.find((x) => x.kind === "scheduled").status,
+    "pending",
+  );
+  await deliverSecurityAlert(env, store, now + 1, { send: api.send });
+  state = await monitoringView(env, store, now + 1);
+  assert.equal(
+    state.alerts.find((x) => x.kind === "scheduled").status,
+    "pending",
+  );
+});

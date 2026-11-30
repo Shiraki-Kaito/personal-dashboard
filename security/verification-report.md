@@ -30,3 +30,14 @@ https://github.com/Shiraki-Kaito/personal-dashboard/actions/runs/45775557264
 ## 優先対策の追加（2026-11-26）
 
 監視・通知制御、端末内暗号化バックアップを追加。最終425件成功、build成功。詳細と未確認範囲は[monitoring-backup.md](monitoring-backup.md)。管理者認証は本人から設定完了申告あり。送信元ドメインがなく実通知は未送信。本番未反映を継続。
+
+
+## 2026-11-30 無人運用・通知の追加候補
+
+- 専用GitHub OAuth認可を画面セッションから分離。offline_accessで期限付きtokenを更新する。本人ID・scope・期限・認可世代を検証し、更新応答消失時は永続的に停止して再認可を要求する。無期限tokenやCLI tokenへの切替なし。
+- 100件より後の候補を巡回。新規候補が多いときも一覧外の結果不明記録へ照合枠を確保する。GitHubの既存内容を勝手に上書きしない。
+- Gmail通知専用接続、固定宛先、本人email照合、CSRF検査、二重送信防止を追加。Google認可・送信到達は未確認。詳細はmonitoring-backup.md。
+- GitHub ActionsのCodeQL security-extended初回解析が完了。run 46371504456。検出1件はtest/agenda-backup.test.jsの未エスケープhostname正規表現（本番認可経路ではない）。URL.originの完全一致へ修正し再解析する。隠蔽・除外はしていない。
+- c77dfe9のsecurity-checksはrun 46371504412で成功（依存監査、全テスト、build、限定静的検査、秘密検査、Gitleaks）。以降の通知追加について最終CIを別途記録する。
+- 初回独立SASTはJavaScript/TypeScriptが対象。C#や設定全体の安全性を保証しない。認証付きDAST、ASVS個別証拠の残行、実バックアップ復旧、通知到達、費用監視等を完了扱いにしない。
+- 本番反映・実トークン更新・実Cronは未実施。既存本番の安全認定や、厳格版の公開停止条件の解除ではない。

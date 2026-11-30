@@ -54,3 +54,21 @@ https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams
 
 GitHub CI: コードcommit 76ba16c、run 45780291351で全段階成功（npm ci/audit/test/build、静的検査、秘密検査、Gitleaks）。
 https://github.com/Shiraki-Kaito/personal-dashboard/actions/runs/45780291351
+
+
+## 2026-11-30 Gmail通知候補の追加（本番未反映）
+
+本人がGmail送信方式を選択。既存のGoogle OAuth Client/PKCE/state/トークン交換を利用し、通知専用のflowとcredentialをDOへ分離した。追加権限はgmail.sendとuserinfo.emailのみ。通知先は非公開の `SECURITY_ALERT_TO` に固定し、Googleの検証済みemailと完全一致するアカウントだけを保存する。クライアントから宛先・件名・本文を受け取るAPIはない。既存のメール取得・Drive資格情報を転用しない。
+
+サーバー設定は `SECURITY_ALERT_PROVIDER=gmail`、`SECURITY_ALERTS_ENABLED=true`、`SECURITY_ALERT_TO=<本人確認済みGmail>`。実アドレスは公開設定・文書へ記載しない。Google Client ID/Secretは既存のWorker Secretsを使用する。「接続と設定」→「セキュリティ・障害通知」から通知用Gmailを認可する。通知先と同じGoogleアカウントを選択する。承認後の「確認用通知を1件送る」は本人API・Origin検査・固定文面・24時間抑制付き。受信箱の通知IDと照合して初めて到達確認済みとする。現時点では実送信・認可とも未実施。
+
+取得専用経路は変更しない。認可解除ボタンは通知専用資格情報だけを消す。Google側で同一OAuth App全体を失効させた場合は他の接続へ影響する。認可トークンはDOの標準暗号化保存下で保持し、画面・バックアップ・通知へ出さない。期限前の更新失敗は再認可まで停止。メール送信のHTTP 429/5xx・応答喪失も成功と扱わず、Gmailの送信パイプラインの結果を断定できないため自動再送しない。
+
+通常通知も複数回呼出しを毎時1件へ制限。検証通知の操作で待機中の通常通知を代わりに送ることはしない。自動登録の戻り値が失敗を表す場合も監視へ記録する。
+
+公式確認（2026-11-30）:
+- https://developers.google.com/workspace/gmail/api/auth/scopes （gmail.sendはSensitive、読み取り・削除権限とは別）
+- https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send （送信方法）
+- https://developers.google.com/workspace/gmail/api/guides/handle-errors （送信制限と応答の遅延）
+- https://developers.google.com/workspace/gmail/api/guides/quotas （送信100 quota units、他のクライアントと利用枠を共有。2027-04-01の料金・quota移行も運用前に再確認が必要）
+- https://developers.google.com/workspace/guides/quota-pricing （課金付きScaled Tierへ移行・請求アカウント作成は実施しない。アプリ全体の無料運用を断定しない）

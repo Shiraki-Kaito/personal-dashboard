@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirm.js";
 import { sessionFetch as fetch } from "./session-connection.js";
 const el = (id) => document.getElementById(id);
 const labels = {
@@ -25,6 +26,11 @@ function openButton(source) {
   button.type = "button";
   button.className = "button button-small";
   button.onclick = () => {
+    if(source.service === "automation") {
+      el("automationSettings").open=true;
+      el("automationSettings").scrollIntoView({block:"nearest"});
+      el("automationConnect").focus();return;
+    }
     el("settingsDialog").close();
     document.dispatchEvent(new CustomEvent(
       source.accountId ? "dashboard:open-connection" : "dashboard:show-panel",
@@ -94,6 +100,31 @@ async function refreshHealth() {
     monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "外部通知は未設定です。画面内の検知記録だけを確認できます。"));
     if (monitoring) {
       monitor.append(text("p",monitoring.limits));
+      monitor.append(text('p',monitoring.gmail?.connected?'通知専用Gmailは接続済みです。':'通知専用Gmailは未接続または再認可が必要です。'));
+      for(const [label,path,action,prompt,enabled] of [
+        ['通知用Gmailを認可・再接続','/auth/notifications/start',null,'通知先と同じ本人のGoogleアカウントに、メール送信とメールアドレス確認を許可します。送信先はサーバー側の本人宛てに固定されます。',monitoring.gmail?.available],
+        ['確認用通知を1件送る','/api/security','testNotification','本人宛てに固定文面の確認通知を送ります。同じ確認通知は24時間以内に再送しません。受信箱で通知IDを確認してください。',monitoring.configured],
+        ['通知用Gmailを解除','/api/security','disconnectNotification','通知専用の接続を削除します。メール取得・Drive接続は変更しません。',monitoring.gmail?.connected],
+      ]) {
+        const button=text('button',label);button.type='button';button.className='button button-small';button.disabled=!enabled;
+        button.onclick=async()=>{
+          if(!await confirmAction(prompt,label))return;
+          button.disabled=true;
+          try {
+            const reply=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action?{action}:{})});
+            const value=await reply.json();
+            if(!reply.ok)throw Error(value.error||'通知設定を更新できません');
+            if(value.authorizationUrl){
+              const url=new URL(value.authorizationUrl);
+              if(url.origin!=='https://accounts.google.com'||url.pathname!=='/o/oauth2/v2/auth')throw Error('認可先が不正です');
+              window.location.assign(url.href);
+            }else await refreshHealth();
+          }catch(error){monitor.append(text('p',error.message));}
+          finally{button.disabled=false;}
+        };
+        monitor.append(button);
+      }
+
       for (const item of monitoring.alerts) monitor.append(text("p",`${time(item.createdAt)} · ${item.label} · ${deliveryLabels[item.status] || "要確認"}`));
       if (!monitoring.alerts.length) monitor.append(text("p","保存期間内の検知記録はありません。未監視の管理権限・費用・鍵の利用状況まで安全と確認した表示ではありません。"));
     }
@@ -136,7 +167,7 @@ async function refreshHealth() {
           text("p", source.recovery?.message || source.guidance),
         );
         if (source.progress) row.append(text("p", `取得順 ${source.progress.position}/${source.progress.total} ／ ${source.progress.phase} ／ 完了ページ ${source.progress.pages}` + (source.progress.nextAt ? " ／ 次回処理 " + time(source.progress.nextAt) : "")));
-        appendCoverage(row, source.coverage);
+        if(source.service!=="automation")appendCoverage(row, source.coverage);
         row.append(openButton(source));
         return row;
       }),

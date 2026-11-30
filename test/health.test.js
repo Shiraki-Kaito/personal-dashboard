@@ -285,3 +285,16 @@ test("予定登録の結果未確認も登録元アカウントを指し、取�
   assert.equal(never.sources.find(item=>item.service==="mail").coverage.hasSnapshot,false);
   assert.equal(never.sources.find(item=>item.service==="mail").state,"never");
 });
+
+test('自動登録の接続失効・実行停止・未確認候補を診断へ表示し、トークンは返さない',async()=>{
+ for(const [connection,run,expected] of [
+  [{state:'revoked'},null,'disconnected'],
+  [{state:'connected'},{lastAttempt:now,lastSuccess:now,error:'秘密の詳細'},'error'],
+  [{state:'connected'},{lastAttempt:now,lastSuccess:now,candidates:[{phase:'unknown'}]},'limited'],
+  [{state:'connected'},{lastAttempt:now-7200000,lastSuccess:now-7200000},'stale'],
+ ]) {
+  const result=await healthView(env,memory([['automation:config',{enabled:true}],['automation:connection',{...connection,token:'credential sentinel'}],['automation:run',run]]),now);
+  assert.equal(result.sources.find(item=>item.service==='automation').state,expected);
+  assert.doesNotMatch(JSON.stringify(result),/credential sentinel|秘密の詳細/);
+ }
+});

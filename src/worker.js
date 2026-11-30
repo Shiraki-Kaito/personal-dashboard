@@ -1,3 +1,4 @@
+import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
@@ -234,6 +235,12 @@ export class Dashboard extends DurableObject {
         throw error;
       }
     }
+    if((request.method==='POST' && pathname==='/auth/notifications/start') ||
+      (request.method==='GET' && pathname==='/auth/google/callback' &&
+        (await storage.get('security:gmailFlow'))?.state===searchParams.get('state'))) {
+      try {return await gmailNotificationConnect(request,this.env,storage,session);}
+      catch {return Response.json({error:'通知用Google認可を完了できませんでした。通知先と同じアカウント・サーバー設定を確認して再認可してください'},{status:409});}
+    }
     if (request.method === "POST" && pathname === "/auth/logout")
       return logout(storage);
     if (
@@ -302,7 +309,7 @@ export class Dashboard extends DurableObject {
     if (!pathname.startsWith("/api/") || !actions.has(action))
       return new Response(null, { status: 404 });
     if (
-      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings", "automation"].includes(action)
+      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings", "automation", "security"].includes(action)
         ? !["GET", "POST"].includes(request.method)
         : request.method !== (["state", "health", "session", "security"].includes(action) ? "GET" : "POST")
     )
@@ -339,6 +346,14 @@ export class Dashboard extends DurableObject {
         if(input.action==="configureWeekly") return Response.json(await configureWeekly(storage,scope,input));
         if(input.action==="weekly") return Response.json(await generateWeekly(this.env,storage,scope,input));
         throw new InputError("会議記録の操作が不正です");
+      }
+      if(action==='security' && request.method==='POST') {
+        if(input.action==='disconnectNotification')await disconnectGmailNotification(storage);
+        else if(input.action==='testNotification') {
+          if(!(await monitoringView(this.env,storage)).configured)throw new InputError('通知経路を設定・認可してから試してください');
+          await recordMonitorSignal(storage,'test');
+          await deliverSecurityAlert(this.env,storage,Date.now(),{onlyTest:true});
+        } else throw new InputError('通知操作が不正です');
       }
       if (action === "security") return Response.json({events:((await storage.get("security:audit")) || []).filter(event=>event.at > Date.now()-7*24*60*60*1000),monitoring:await monitoringView(this.env,storage)});
       if(action==='automation') {

@@ -1,3 +1,4 @@
+import { connectionView } from "./automation-connection.js";
 import { projectsFrom } from "./catalog.js";
 import { monitoringView } from "./security-monitor.js";
 import { displayAccounts } from "./agenda-labels.js";
@@ -273,6 +274,17 @@ export async function healthView(env, storage, now = Date.now()) {
     ["カレンダー", "agenda:calendarJob"],
   ])
     addJob(jobs, label, await storage.get(key), now);
+  if((await storage.get('automation:config'))?.enabled) {
+    const connection=await connectionView(storage);
+    const run=await storage.get('automation:run');
+    const asDate=value=>Number.isFinite(value)?new Date(value).toISOString():null;
+    const item=sourceStatus({service:'automation',label:'Drive・メールのGitHub自動登録',panel:'settings',now,
+      connected:connection.state==='connected',cache:{lastAttempt:asDate(run?.lastAttempt),lastSuccess:asDate(run?.lastSuccess),error:!!run?.error},
+      coverage:{limited:!!run?.notice?.length || !!run?.candidates?.some(candidate=>candidate.phase!=='confirmed')},
+      count:run?.candidates?.filter(candidate=>candidate.phase==='confirmed').length || 0});
+    item.guidance='接続と設定の「Drive・メールからGitHubへ自動登録」で認可・実行結果・未確認候補を確認してください';
+    sources.push(item);
+  }
   return {
     checkedAt: new Date(now).toISOString(),
     externalRequests: 0,

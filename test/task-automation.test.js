@@ -374,3 +374,17 @@ test("ログインなしの毎時実行で100件より後の候補へ進み、�
   assert.equal(api.writes, 1);
   assert.equal(await store.get("session"), undefined);
 });
+
+test('新規候補が多くても一覧外の結果不明記録を毎回照合する',async()=>{
+ const store=storage(),api=remote();
+ const env={PROJECT_CONFIG:JSON.stringify({projects:[{project:'project',mode:'production'}]})};
+ const send=async()=>Response.json({node_id:ownerId});
+ await storeAutomationGrant(env,store,{access_token:'fixture',refresh_token:'fixture',scope:'project',expires_in:28800,refresh_token_expires_in:15897600},send,now);
+ await store.put('automation:config',{enabled:true,project:'project'});
+ await store.put('automation:registration:project:orphan',{project:'project',candidateId:'orphan',operationId:'fixture-id',title:'不明',body:'不明',phase:'unknown',createdAt:now-3600000});
+ api.items.push({id:'existing',content:{title:candidate.title,body:''}});
+ const result=await runTaskAutomation(env,store,{now,send,request:api.request,collect:async()=>({notice:[],candidates:Array.from({length:6},(_,i)=>({...candidate,id:'new-'+i,ready:true}))})});
+ assert.equal(result.candidates.filter(x=>x.phase==='duplicate-review').length,4);
+ assert.equal((await store.get('automation:registration:project:orphan')).lastCheckedAt,now);
+ assert.equal(api.writes,0);
+});

@@ -169,7 +169,7 @@ test("2アカウントのメール・確認・手入力・結果不明を秘密�
   assert.equal(cache.messages[0].excerpt, "本文抜粋");
   assert.equal(cache.messages[0].contentLimited,true);
   assert.equal(cache.messages[0].candidate.isCandidate, true);
-  assert.match(cache.messages[0].url, /^https:\/\/mail.google.com\//);
+  assert.equal(new URL(cache.messages[0].url).origin, "https://mail.google.com");
   assert.equal(cache.nextPageToken, null);
   assert.equal(cache.limited, true);
   assert.equal(cache.errorCode, "restored");
