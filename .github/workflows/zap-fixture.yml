@@ -1,0 +1,41 @@
+name: ZAP synthetic authenticated baseline
+on:
+  push:
+    paths: ['src/**', 'public/**', 'scripts/security-fixture-server.mjs', '.github/workflows/zap-fixture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  passive-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.3'
+      - run: npm ci
+      - run: npm run build
+      - name: Start loopback fixture with no real credentials
+        run: |
+          mkdir -p .security-tools/zap
+          chmod 777 .security-tools/zap
+          SECURITY_FIXTURE_ONLY=1 node scripts/security-fixture-server.mjs > .security-tools/fixture.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:9876/api/health; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Run bounded passive scan on fixture only
+        run: |
+          docker run --rm --network host -v "$PWD/.security-tools/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy@sha256:5ca82326d46caeb263d64ace43af453219ba1c86375017d079b315680e24e2d7 zap-baseline.py -t http://127.0.0.1:9876/ -m 1 -T 5 -J report.json -w report.md
+      - name: Save synthetic scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: zap-synthetic-evidence
+          path: .security-tools/zap/
+          retention-days: 7
+          if-no-files-found: error
