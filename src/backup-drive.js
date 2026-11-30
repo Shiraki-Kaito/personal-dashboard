@@ -201,7 +201,34 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
       )
         throw new InputError("保存したバックアップを確認できません");
       const response = await api.request("drive/v3/files/" + id + "?alt=media");
-      return { size: Number(file.size), text: () => response.text() };
+      return {
+        size: Number(file.size),
+        async text() {
+          const reader = response.body.getReader(),
+            chunks = [];
+          let size = 0;
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              size += value.byteLength;
+              if (size > 12 * 1024 * 1024)
+                throw new InputError("バックアップのサイズ上限を超えています");
+              chunks.push(value);
+            }
+          } finally {
+            await reader.cancel();
+            reader.releaseLock();
+          }
+          const bytes = new Uint8Array(size);
+          let offset = 0;
+          for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.length;
+          }
+          return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        },
+      };
     },
   };
 }

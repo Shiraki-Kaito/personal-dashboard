@@ -28,6 +28,6 @@ export async function recoveryCheckpointView(storage, now = Date.now()) {
     lastSuccess,
     stale: age === null || age < 0 || age >= recoveryTargetMs,
     error: state?.error || null,
-    message: '同じCloudflare保存層の復旧地点です。別保管バックアップ・12時間以内の実復旧は未確認です。',
+    message: '同じCloudflare保存層の復旧地点です。別保管バックアップの保存状況は上欄で確認できます。この地点の記録だけでは災害時の復旧完了を保証しません。',
   };
 }

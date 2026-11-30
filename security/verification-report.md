@@ -102,3 +102,12 @@ version3で自動登録設定・登録台帳を追加。資格情報を読み出
 コード6a26e58を`wrangler deploy --keep-vars --var AUTOMATIC_BACKUP_ENABLED:false`で既存personal-dashboardだけへ反映。既存設定を維持。Version ID:16d0621b-3726-4bea-b541-4ebc326a241d。https://personal-dashboard.kait0.workers.dev/
 
 未認証の/api/security・/api/backup・/api/automationはいずれも401/no-store。通常ChromeでGitHub本人ログイン後に設定画面を開き、「別保管バックアップ：未有効」「バックアップ用Google：未接続」を実画面で確認。Googleの追加認可アカウント選択まで開いた。本人による認可待ち。実Google保存・復旧・定期保存の有効化は未実施。復号キーも未設定。秘密値やCookieは記録しない。
+
+
+## 2026-12-01 実Driveバックアップの復旧検証
+
+本人認可後に専用フォルダを作成し、専用32バイト鍵を秘密値非表示で登録。手動保存経路を追加し、自動保存falseでVersion e2e6c980-56a8-4e28-a326-d44696a80a07へ反映。実Driveへ暗号化保存・再読込ハッシュ一致、通常ブラウザーで暗号文取得、独立SQLiteへ実39記録を復元。再起動後40記録（識別メタデータ1件を含む）一致、二重復元拒否、外部通信0件。本番の原本・保存情報は上書きしない。
+
+全470テスト成功、追加の本人認可/Origin検査と復旧CLIの関連8テストも成功。ビルド、限定静的解析121ファイル、秘密パターン1246対象0件、Gitleaks8.30.1履歴検査成功。Windows PowerShell経由の最初のGitleaksスクリプト起動は実行ポリシーに拒否されたが、現在のPowerShellで通常実行し成功。ポリシー変更はしていない。
+
+実保存・分離復元の成功を条件として本人指定の6時間自動保存を有効化。Version 05a7a0cc-9091-4d41-b8cb-5c88f60c88eb。本人画面でも未有効表示が消え、保存成功時刻を確認。初回実Cron・通知到達・端末外の鍵別保管・本番再構築RTOは未確認。詳細はautomatic-backup.md。厳格版全体の完了とは扱わない。

@@ -1,6 +1,6 @@
 import { backupDriveConnect, disconnectBackupDrive } from './backup-drive-auth.js';
 import { createBackupFolder } from './backup-drive.js';
-import { runScheduledBackup, scheduledBackupView } from './scheduled-backup.js';
+import { runScheduledBackup, scheduledBackupView, saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
 import { captureRecoveryCheckpoint, recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
@@ -369,6 +369,8 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if(action==='security' && request.method==='POST') {
+        if(input.action==='saveBackupNow'){return Response.json({backup:await saveBackupNow(this.env,storage)});}
+        if(input.action==='downloadBackup'){return new Response(await downloadSavedBackup(this.env,storage),{headers:{'Content-Type':'application/json','Content-Disposition':'attachment; filename="personal-dashboard-scheduled-backup.json"'}});}
         if(input.action==='createBackupFolder'){await createBackupFolder(this.env,storage);return Response.json(await monitoringView(this.env,storage));}
         if(input.action==='disconnectBackup'){await disconnectBackupDrive(storage);return Response.json(await monitoringView(this.env,storage));}
         if(input.action==='disconnectNotification')await disconnectGmailNotification(storage);

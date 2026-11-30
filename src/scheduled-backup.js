@@ -4,6 +4,7 @@ import {
 } from "./backup-drive.js";
 import { backupDriveStatus } from "./backup-drive-auth.js";
 import { createBackup } from "./backup.js";
+import { InputError } from "./sync.js";
 
 const stateKey = "security:scheduledBackup";
 const intervalMs = 6 * 60 * 60_000;
@@ -85,6 +86,7 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
     lastSuccess: state?.lastSuccess ?? null,
     error: state?.error || null,
     pending: !!state?.pending,
+    downloadable: !!state?.lastObject,
     stale:
       !Number.isFinite(state?.lastSuccess) ||
       now - state.lastSuccess >= 12 * 60 * 60_000 ||
@@ -99,9 +101,10 @@ export async function runScheduledBackup(
   now = Date.now(),
   snapshot = createBackup,
   destination = createBackupDriveDestination,
+  manual = false,
 ) {
   if (
-    env.AUTOMATIC_BACKUP_ENABLED !== "true" ||
+    (!manual && env.AUTOMATIC_BACKUP_ENABLED !== "true") ||
     env.SECURITY_LOCKDOWN === "true"
   )
     return;
@@ -109,10 +112,11 @@ export async function runScheduledBackup(
   if (
     Number.isFinite(state.lastAttempt) &&
     state.lastAttempt <= now &&
-    now - state.lastAttempt < retryMs
+    now - state.lastAttempt < (manual ? 60_000 : retryMs)
   )
     return;
   if (
+    !manual &&
     !state.pending &&
     Number.isFinite(state.lastSuccess) &&
     state.lastSuccess <= now &&
@@ -164,6 +168,7 @@ export async function runScheduledBackup(
     await storage.put(stateKey, {
       lastAttempt: now,
       lastSuccess: state.pending.capturedAt,
+      lastObject: state.pending,
       error: null,
     });
   } catch {
@@ -173,4 +178,40 @@ export async function runScheduledBackup(
         "自動バックアップを確認できません。保存先・鍵・120件上限・結果未確認の記録を確認してください。",
     });
   }
+}
+
+// 自動保存の設定は変更しない。本人認可・Origin検査済みの操作だけから呼ぶ。
+export async function saveBackupNow(env, storage) {
+  await runScheduledBackup(
+    env,
+    storage,
+    Date.now(),
+    createBackup,
+    createBackupDriveDestination,
+    true,
+  );
+  return scheduledBackupView(env, storage);
+}
+
+export async function downloadSavedBackup(
+  env,
+  storage,
+  destination = createBackupDriveDestination,
+) {
+  if (env.SECURITY_LOCKDOWN === "true") throw new InputError("一時停止中です");
+  const record = (await storage.get(stateKey))?.lastObject;
+  if (!record) throw new InputError("保存・照合済みのバックアップがありません");
+  const drive = await destination(env, storage);
+  if (record.scope !== drive.scope)
+    throw new InputError("保存先が一致しません");
+  const object = await drive.get(record.key);
+  if (!object || object.size > maximumBytes)
+    throw new InputError("バックアップを確認できません");
+  const text = await object.text();
+  if (
+    encoder.encode(text).length > maximumBytes ||
+    (await digest(text)) !== record.digest
+  )
+    throw new InputError("バックアップの照合に失敗しました");
+  return text;
 }

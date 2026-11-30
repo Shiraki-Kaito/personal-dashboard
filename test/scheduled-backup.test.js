@@ -9,6 +9,7 @@ import {
   scheduledBackupView,
   sealScheduledBackup,
   openScheduledBackup,
+  downloadSavedBackup,
 } from "../src/scheduled-backup.js";
 const runScheduledBackup = (env, storage, now, snapshot) =>
   executeScheduledBackup(
@@ -178,5 +179,81 @@ test("保存失敗・不一致・上限で成功を記録せず、既存コピ�
       await runScheduledBackup(f.env, f.storage, 4600000, snapshot);
       assert.equal(f.objects.size, 0);
     }
+  }
+});
+
+test("手動保存はCronを有効にせず、二重操作を抑制し、暗号文の再取得を照合する", async () => {
+  const f = fixture(),
+    env = { ...f.env, AUTOMATIC_BACKUP_ENABLED: "false" },
+    now = 1000000;
+  const destination = async () => f.bucket;
+  const save = (time) =>
+    executeScheduledBackup(env, f.storage, time, snapshot, destination, true);
+  await save(now);
+  await save(now + 1);
+  assert.equal(f.writes(), 1);
+  assert.equal((await scheduledBackupView(env, f.storage, now)).enabled, false);
+  const ciphertext = await downloadSavedBackup(env, f.storage, destination);
+  assert.deepEqual(
+    await openScheduledBackup(ciphertext, key),
+    await snapshot(),
+  );
+  await assert.rejects(
+    downloadSavedBackup(
+      { ...env, SECURITY_LOCKDOWN: "true" },
+      f.storage,
+      destination,
+    ),
+  );
+  const get = f.bucket.get;
+  f.bucket.get = async () => ({ size: 2, text: async () => "{}" });
+  await assert.rejects(downloadSavedBackup(env, f.storage, destination));
+  f.bucket.get = get;
+  f.bucket.scope = "another-folder";
+  await assert.rejects(downloadSavedBackup(env, f.storage, destination));
+  await executeScheduledBackup(
+    { ...env, SECURITY_LOCKDOWN: "true" },
+    f.storage,
+    now + 60_000,
+    snapshot,
+    destination,
+    true,
+  );
+  assert.equal(f.writes(), 1);
+});
+
+test("独立した復旧CLIは実際にSQLiteへ保存し再起動で照合する", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "dashboard-offline-"));
+  try {
+    const value = {
+      version: 3,
+      ownerId: "U_kgDODg51tg",
+      scope: { projects: [], drive: null },
+      tasks: [],
+      drive: null,
+      agenda: [],
+      automation: { config: null, records: [] },
+    };
+    const input = path.join(directory, "encrypted.json");
+    await writeFile(input, await sealScheduledBackup(value, key));
+    const result = spawnSync(
+      process.execPath,
+      [
+        "scripts/verify-saved-backup.mjs",
+        input,
+        path.join(directory, "restored"),
+      ],
+      { input: key + "\n", encoding: "utf8", timeout: 60_000 },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.restartVerified, true);
+    assert.equal(report.externalCalls, 0);
+    assert.equal(report.overwriteRejected, true);
+    assert.equal((result.stdout + result.stderr).includes(key), false);
+  } finally {
+    assert.equal(path.dirname(directory), path.resolve(tmpdir()));
+    assert.ok(path.basename(directory).startsWith("dashboard-offline-"));
+    await rm(directory, { recursive: true, force: true });
   }
 });

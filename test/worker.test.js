@@ -210,7 +210,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal((await request("/api/drive")).status, 401);
     assert.equal((await request("/api/security")).status,401);
     assert.equal((await request("/auth/backup/start",{})).status,401);
-    assert.equal((await request("/api/security",{action:"createBackupFolder"})).status,401);
+    for(const action of ["createBackupFolder","saveBackupNow","downloadBackup"]) assert.equal((await request("/api/security",{action})).status,401);
     assert.equal((await request("/api/automation")).status,401);
     assert.equal((await request("/api/automation",{action:'run'})).status,401);
     assert.equal((await request("/backup-crypto.js")).status,401);
@@ -332,7 +332,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal((await request("/api/notes", {action:"configure"}, "https://other.test")).status, 403);
     assert.equal((await request("/api/health", {})).status, 405);
     assert.equal((await request("/api/security",{})).status,409);
-    assert.equal((await request("/api/security",{action:"testNotification"},"https://other.test")).status,403);
+    for(const action of ["testNotification","saveBackupNow","downloadBackup"]) assert.equal((await request("/api/security",{action},"https://other.test")).status,403);
     assert.equal((await request("/auth/notifications/start",{},"https://other.test")).status,403);
     assert.equal((await request("/auth/backup/start",{},"https://other.test")).status,403);
     assert.equal((await request("/api/security",{action:"createBackupFolder"},"https://other.test")).status,403);
