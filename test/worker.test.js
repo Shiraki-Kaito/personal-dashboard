@@ -197,6 +197,9 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal(policy.status, 200);
     assert.equal(policy.headers.get("cross-origin-resource-policy"), "same-origin");
     assert.equal(policy.headers.get("cache-control"), "no-store");
+    assert.equal(policy.headers.get("cross-origin-embedder-policy"), "require-corp");
+    assert.equal(policy.headers.get("cross-origin-opener-policy"), "same-origin");
+    assert.match(policy.headers.get("permissions-policy"), /camera=\(\), microphone=\(\), geolocation=\(\)/);
     assert.equal(policy.headers.get("x-frame-options"), "DENY");
     assert.equal(await policy.text(), "public policy");
     for (const route of ["/manifest.webmanifest", "/icons/dashboard-192.png", "/icons/dashboard-512.png", "/icons/dashboard.svg"])
@@ -290,6 +293,9 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal(await (await request("/")).text(), "private dashboard");
     for(const action of ['connect','disconnect','configure','run','stop'])
       assert.equal((await request('/api/automation',{action},'https://other.test')).status,403);
+    for(const badOrigin of ['', 'null', origin+'.attacker.test', 'http://dashboard.test'])
+      assert.equal((await request('/api/automation',{action:'connect'},badOrigin)).status,403);
+    assert.equal((await app.dispatchFetch(origin+'/api/automation',{method:'POST',redirect:'manual',headers:{Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify({action:'connect'})})).status,403);
     const backgroundStart=await request('/api/automation',{action:'connect'});
     assert.equal(backgroundStart.status,200);
     assert.ok(backgroundStart.headers.get('set-cookie').includes('HttpOnly'));

@@ -41,3 +41,19 @@ https://github.com/Shiraki-Kaito/personal-dashboard/actions/runs/45775557264
 - c77dfe9のsecurity-checksはrun 46371504412で成功（依存監査、全テスト、build、限定静的検査、秘密検査、Gitleaks）。以降の通知追加について最終CIを別途記録する。
 - 初回独立SASTはJavaScript/TypeScriptが対象。C#や設定全体の安全性を保証しない。認証付きDAST、ASVS個別証拠の残行、実バックアップ復旧、通知到達、費用監視等を完了扱いにしない。
 - 本番反映・実トークン更新・実Cronは未実施。既存本番の安全認定や、厳格版の公開停止条件の解除ではない。
+
+
+### 独立した動的検査の追加
+
+ZAP公式stableコンテナをdigest固定し、GitHub CIの127.0.0.1だけを対象にpassive baselineを実行。src/publicの実コードをMiniflareで動かし、外部APIは全て架空応答・不明な通信は503にする。検査用の本人CookieはNode側だけで保持し、実資格情報は使わない。fixtureサーバーはscripts/に分離し、SECURITY_FIXTURE_ONLY=1を要求、127.0.0.1固定、Host照合、/auth/経路を遮断する。Worker/公開assetsの依存グラフには含めない。この認証済み画面のpassive検査は、実OAuthや能動攻撃・全画面操作を網羅したDASTの代替ではない。
+
+初回run 46374089413は63 rules PASS・5種類WARNで失敗。Permissions-PolicyとCOEP不足は実コードに追加し、COOPもsame-originへ設定。既存CSPにより資産は同一origin、OAuthは同じウィンドウで遷移する構成を確認した。Workerテストでヘッダー値を検証。
+
+3種類はsecurity/zap-baseline.confでINFOとして報告に残す（検査の無効化/IGNOREなし）。10049は機密画面のno-storeを検出したもので保護を維持。10109はSPAであり従来spiderが全操作を網羅しないという情報。10202はHTMLにhidden CSRF tokenがないことを検出。状態変更は本人Cookie、固定origin、POSTのOrigin完全一致、APIのJSON本文に制限し、Originなし/空/null/別origin/紛らわしい後方ドメインを実HTTPテストで拒否。OAuthはstate/PKCEとセッション照合。CORSやフォーム・GET更新を追加する場合は判定を再評価する。
+
+公式根拠:
+https://www.zaproxy.org/docs/docker/baseline-scan/
+https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy
+
+通常Chromeの架空データ画面で暗号化JSONのダウンロードを実施し、Downloads内の603バイトの実ファイルを確認した。ブラウザーからの復元ファイル選択は拡張のfile URL権限がなく停止。権限は勝手に拡大せず、UI復元完了とは扱わない。ダウンロード開始の表示だけで保存完了とはせず、ファイル存在を別途確認した。実データや本番の復旧訓練ではない。

@@ -21,6 +21,7 @@ jobs:
       - name: Start loopback fixture with no real credentials
         run: |
           mkdir -p .security-tools/zap
+          cp security/zap-baseline.conf .security-tools/zap/baseline.conf
           chmod 777 .security-tools/zap
           SECURITY_FIXTURE_ONLY=1 node scripts/security-fixture-server.mjs > .security-tools/fixture.log 2>&1 &
           for attempt in $(seq 1 30); do
@@ -30,7 +31,7 @@ jobs:
           exit 1
       - name: Run bounded passive scan on fixture only
         run: |
-          docker run --rm --network host -v "$PWD/.security-tools/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy@sha256:5ca82326d46caeb263d64ace43af453219ba1c86375017d079b315680e24e2d7 zap-baseline.py -t http://127.0.0.1:9876/ -m 1 -T 5 -J report.json -w report.md
+          docker run --rm --network host -v "$PWD/.security-tools/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy@sha256:5ca82326d46caeb263d64ace43af453219ba1c86375017d079b315680e24e2d7 zap-baseline.py -t http://127.0.0.1:9876/ -m 1 -T 5 -c baseline.conf -J report.json -w report.md
       - name: Save synthetic scan evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
