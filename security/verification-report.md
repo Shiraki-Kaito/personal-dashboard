@@ -111,3 +111,9 @@ version3で自動登録設定・登録台帳を追加。資格情報を読み出
 全470テスト成功、追加の本人認可/Origin検査と復旧CLIの関連8テストも成功。ビルド、限定静的解析121ファイル、秘密パターン1246対象0件、Gitleaks8.30.1履歴検査成功。Windows PowerShell経由の最初のGitleaksスクリプト起動は実行ポリシーに拒否されたが、現在のPowerShellで通常実行し成功。ポリシー変更はしていない。
 
 実保存・分離復元の成功を条件として本人指定の6時間自動保存を有効化。Version 05a7a0cc-9091-4d41-b8cb-5c88f60c88eb。本人画面でも未有効表示が消え、保存成功時刻を確認。初回実Cron・通知到達・端末外の鍵別保管・本番再構築RTOは未確認。詳細はautomatic-backup.md。厳格版全体の完了とは扱わない。
+
+
+最終説明修正を含むコードa24ad9cをVersion 8638f497-e0c9-4768-92a5-efe503f44f52へ反映。実本番POST saveBackupNow / downloadBackupの未認証アクセスはともに401/no-store。通常Chromeの設定画面で保存成功・自動有効を確認。PCの鍵/復元先ディレクトリはACL継承無効・明示許可1件（本人）のみ、Git除外を確認。
+
+
+コードa24ad9cのGitHub CIも完了：security-checks 46473616120、CodeQL 46473616023、ZAP synthetic authenticated baseline 46473615825はいずれもsuccess。ZAPは架空データの認証付きbaselineであり、本番の能動的全面診断ではない。通知到達・初回6時間Cronをこの結果で代替しない。
