@@ -1,3 +1,4 @@
+import { recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationStatus, sendGmailNotification } from "./notification-gmail.js";
 // 通知状態はDOの直列処理内で更新する。本文やアカウント識別子を受け取らない。
 const storeKey = 'security:monitor';
@@ -46,7 +47,7 @@ function configured(env) {
 export async function monitoringView(env,storage,now=Date.now()) {
   const state = await load(storage,now);
   const gmail=await gmailNotificationStatus(env,storage);
-  return {configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
+  return {recovery:await recoveryCheckpointView(storage,now),configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
     limits:'5分で認証拒否20回・取得300回・サーバーエラー5回、定期処理失敗1回。同種通知は24時間に1件（暫定）。'};
 }
 export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=false,send=fetch}={}) {

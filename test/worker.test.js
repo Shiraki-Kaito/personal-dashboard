@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "task-registration", "task-sources", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
+      "auth", "request-security", "security-monitor", "recovery-checkpoint", "task-registration", "task-sources", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
       "github",
       "sync",
       "catalog",

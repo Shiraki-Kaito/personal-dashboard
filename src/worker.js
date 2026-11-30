@@ -1,3 +1,4 @@
+import { captureRecoveryCheckpoint, recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
@@ -116,6 +117,7 @@ export class Dashboard extends DurableObject {
     return current;
   }
   runScheduled() {
+    if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
     return this.serialize(async () => {
       try {
         await pruneSecurityState(this.ctx.storage);
@@ -130,7 +132,13 @@ export class Dashboard extends DurableObject {
         await recordMonitorSignal(this.ctx.storage, "scheduled");
         throw error;
       } finally {
-        try { await deliverSecurityAlert(this.env, this.ctx.storage); }
+        try {
+          try {
+            await captureRecoveryCheckpoint(this.ctx.storage);
+            if ((await recoveryCheckpointView(this.ctx.storage)).error) await recordMonitorSignal(this.ctx.storage, "scheduled");
+          } catch { await recordMonitorSignal(this.ctx.storage, "scheduled"); }
+          await deliverSecurityAlert(this.env, this.ctx.storage);
+        }
         finally { await scheduleAlarm(this.ctx.storage); }
       }
     });

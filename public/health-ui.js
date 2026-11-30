@@ -100,6 +100,12 @@ async function refreshHealth() {
     monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "外部通知は未設定です。画面内の検知記録だけを確認できます。"));
     if (monitoring) {
       monitor.append(text("p",monitoring.limits));
+      if(monitoring.recovery){
+        const recovery=monitoring.recovery;
+        monitor.append(text('p','復旧目標：損失12時間以内・障害発生から12時間以内の復旧'));
+        monitor.append(text('p',(recovery.stale || recovery.error ? '要確認：' : '') + '復旧地点の最終確認 ' + time(recovery.lastSuccess) + ' ／ 最終試行 ' + time(recovery.lastAttempt)));
+        monitor.append(text('p',recovery.error || recovery.message));
+      }
       monitor.append(text('p',monitoring.gmail?.connected?'通知専用Gmailは接続済みです。':'通知専用Gmailは未接続または再認可が必要です。'));
       for(const [label,path,action,prompt,enabled] of [
         ['通知用Gmailを認可・再接続','/auth/notifications/start',null,'通知先と同じ本人のGoogleアカウントに、メール送信とメールアドレス確認を許可します。送信先はサーバー側の本人宛てに固定されます。',monitoring.gmail?.available],
