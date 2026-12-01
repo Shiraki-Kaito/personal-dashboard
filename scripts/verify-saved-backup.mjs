@@ -129,6 +129,8 @@ try {
   if (!overwriteRejected) throw Error();
   const report = {
     ...result,
+    backupCreatedAt: Number.isFinite(Date.parse(backup.createdAt))
+      ? new Date(backup.createdAt).toISOString() : null,
     persistedEntries: after.count,
     restartVerified: true,
     overwriteRejected,
