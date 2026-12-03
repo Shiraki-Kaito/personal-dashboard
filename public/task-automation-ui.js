@@ -32,6 +32,77 @@ function choices(id, items, selected) {
     }),
   );
 }
+function diagnosticGroup(items) {
+  if (!items.length) return [];
+  const group = document.createElement("details");
+  const failed = items.filter((item) => item.status !== "read").length;
+  group.append(
+    text(
+      "summary",
+      `資料別の確認事項 ${items.length}件（本文取得失敗 ${failed}件）`,
+    ),
+  );
+  group.append(
+    text(
+      "p",
+      "開くと資料ごとの理由と元資料へのリンクを確認できます。確認事項のある作業は自動登録しません。",
+    ),
+  );
+  for (const item of items) {
+    const row = document.createElement("details");
+    row.append(
+      text(
+        "summary",
+        item.name +
+          (item.status === "read"
+            ? "：読取済み・確認事項あり"
+            : "：本文取得失敗"),
+      ),
+    );
+    row.append(
+      text(
+        "p",
+        item.blocking
+          ? "作業を特定できない確認事項です。Drive由来の登録を停止します。"
+          : "該当する作業だけを保留します。",
+      ),
+    );
+    if (item.readAt)
+      row.append(
+        text(
+          "small",
+          "最終読取試行 " + new Date(item.readAt).toLocaleString("ja-JP"),
+        ),
+      );
+    for (const issue of item.details ||
+      (item.issues || []).map((message) => ({ message }))) {
+      row.append(
+        text(
+          "p",
+          [issue.heading, issue.task, issue.message]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
+    }
+    if (item.issueCount > (item.details || []).length)
+      row.append(
+        text(
+          "small",
+          `確認事項は全${item.issueCount}件です。先頭${item.details?.length || 0}件を表示しています。`,
+        ),
+      );
+    if (item.sourceUrl) {
+      const link = text("a", "元資料を確認する");
+      link.href = item.sourceUrl;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      row.append(link);
+    }
+    group.append(row);
+  }
+  return [group];
+}
 function render(result) {
   view = result;
   const config = view.config;
@@ -114,59 +185,7 @@ function render(result) {
         ]
       : []),
     ...(run?.notice || []).map((value) => text("p", value)),
-    ...(run?.diagnostics || []).map((item) => {
-      const row = document.createElement("details");
-      row.append(
-        text(
-          "summary",
-          item.name +
-            (item.status === "read"
-              ? "：読取済み・確認事項あり"
-              : "：本文取得失敗"),
-        ),
-      );
-      row.append(
-        text(
-          "p",
-          item.blocking
-            ? "作業を特定できない確認事項です。Drive由来の登録を停止します。"
-            : "該当する作業だけを保留します。",
-        ),
-      );
-      if (item.readAt)
-        row.append(
-          text(
-            "small",
-            "最終読取試行 " + new Date(item.readAt).toLocaleString("ja-JP"),
-          ),
-        );
-      for (const issue of item.details ||
-        (item.issues || []).map((message) => ({ message }))) {
-        row.append(
-          text(
-            "p",
-            [issue.heading, issue.task, issue.message]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-        );
-      }
-      if (item.issueCount > (item.details || []).length)
-        row.append(
-          text(
-            "small",
-            `確認事項は全${item.issueCount}件です。先頭${item.details?.length || 0}件を表示しています。`,
-          ),
-        );
-      if (item.sourceUrl) {
-        const link = text("a", "元資料を確認する");
-        link.href = item.sourceUrl;
-        link.target = "_blank";
-        link.rel = "noreferrer";
-        row.append(link);
-      }
-      return row;
-    }),
+    ...diagnosticGroup(run?.diagnostics || []),
     ...(run?.candidates || []).map((item) => {
       const row = document.createElement("article");
       row.append(
