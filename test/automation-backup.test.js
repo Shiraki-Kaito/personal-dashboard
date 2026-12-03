@@ -108,6 +108,73 @@ test("別Project・重複・壊れた履歴・上限超過を復元前に拒否�
     await assert.rejects(backupPlan(env, memory(), candidate));
   }
 });
+
+test("復元後は既存タスクを照合して回収し、変更・重複・アーカイブを上書きしない", async () => {
+  const backup = await fixture();
+  const record = backup.automation.records[0];
+  record.body += `\n<!-- personal-dashboard-task:${record.operationId} -->`;
+  const original = {
+    id: "existing-task",
+    isArchived: false,
+    content: { title: record.title, body: record.body },
+  };
+  for (const [items, expected] of [
+    [[original], "confirmed"],
+    [
+      [
+        {
+          ...original,
+          content: { ...original.content, title: "GitHubで変更済み" },
+        },
+      ],
+      "conflict",
+    ],
+    [
+      [
+        {
+          ...original,
+          content: { ...original.content, body: record.body + "\n追記" },
+        },
+      ],
+      "conflict",
+    ],
+    [[{ ...original, isArchived: true }], "conflict"],
+    [[original, { ...original, id: "duplicate-task" }], "conflict"],
+  ]) {
+    const store = memory();
+    const plan = await backupPlan(env, store, backup);
+    await restoreBackup(env, store, backup, plan.checksum);
+    const before = structuredClone(items);
+    let reads = 0;
+    const result = await registerCandidate(
+      store,
+      "p",
+      { id },
+      async (query) => {
+        assert.match(query, /^query/, "復元後に作成・更新のmutationを送らない");
+        reads++;
+        return {
+          viewer: { id: ownerId },
+          node: {
+            id: "p",
+            public: false,
+            owner: { id: ownerId },
+            items: {
+              totalCount: items.length,
+              nodes: items,
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        };
+      },
+    );
+    assert.equal(reads, 1);
+    assert.equal(result.phase, expected);
+    assert.equal((await store.get(key)).phase, expected);
+    assert.equal((await store.get("automation:config")).enabled, false);
+    assert.deepEqual(items, before);
+  }
+});
 test("従来version2のバックアップを引き続き復元できる", async () => {
   const backup = await fixture();
   backup.version = 2;
