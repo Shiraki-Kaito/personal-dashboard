@@ -103,6 +103,36 @@ function diagnosticGroup(items) {
   }
   return [group];
 }
+function unsupportedGroup(items) {
+  if (!items.length) return [];
+  const group = document.createElement("details");
+  group.append(
+    text("summary", `本文未調査の形式 ${items.length}件`),
+    text(
+      "p",
+      "現在のDrive一覧にある未対応形式です。本文は取得・判定していません。元資料を開いて確認できます。最終調査時から一覧が変わった場合、調査結果の件数とは異なります。",
+    ),
+  );
+  for (const item of items) {
+    const row = document.createElement("p");
+    const link = text("a", item.name || "名前なしの資料");
+    link.href =
+      "https://drive.google.com/file/d/" +
+      encodeURIComponent(item.id) +
+      "/view";
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    row.append(
+      link,
+      text(
+        "small",
+        [item.folder, item.mimeType || "形式不明"].filter(Boolean).join(" · "),
+      ),
+    );
+    group.append(row);
+  }
+  return [group];
+}
 function render(result) {
   view = result;
   const config = view.config;
@@ -199,6 +229,9 @@ function render(result) {
       : []),
     ...(run?.notice || []).map((value) => text("p", value)),
     ...diagnosticGroup(run?.diagnostics || []),
+    ...(config.driveMode === "all"
+      ? unsupportedGroup(view.unsupportedSources || [])
+      : []),
     ...(run?.candidates || []).map((item) => {
       const row = document.createElement("article");
       row.append(

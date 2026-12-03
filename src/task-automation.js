@@ -84,6 +84,7 @@ export async function stopAutomation(storage) {
 export async function automationView(env, storage) {
   const config = await storage.get(configKey);
   const drive = await storage.get("drive:cache");
+  const sourceCatalog = reportSourceCatalog(drive);
   return {
     connection: await connectionView(storage),
     config: config || {
@@ -103,7 +104,15 @@ export async function automationView(env, storage) {
     accounts: (await displayAccounts(storage))
       .filter((item) => !item.disconnectedAt)
       .map(({ id, label, email }) => ({ id, label: label || email })),
-    sources: reportSourceCatalog(drive).filter((item) => item.supported),
+    sources: sourceCatalog.filter((item) => item.supported),
+    unsupportedSources: sourceCatalog
+      .filter((item) => !item.supported)
+      .map(({ id, name, folder, mimeType }) => ({
+        id,
+        name,
+        folder,
+        mimeType,
+      })),
     run: (await storage.get("automation:run")) || null,
   };
 }

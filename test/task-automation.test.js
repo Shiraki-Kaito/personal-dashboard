@@ -14,6 +14,7 @@ import {
   runTaskAutomation,
   stopAutomation,
   continueAutomationScan,
+  automationView,
 } from "../src/task-automation.js";
 const storage = () => {
   const data = new Map();
@@ -31,6 +32,43 @@ const candidate = {
   due: "2026-12-01",
   sourceUrl: "https://example.test/source",
 };
+test("未対応資料の一覧は本文や除外ノートを返さず、登録対象とも分離する", async () => {
+  const store = storage();
+  await store.put("drive:cache", {
+    files: [
+      {
+        id: "doc",
+        name: "議事録",
+        mimeType: "application/vnd.google-apps.document",
+      },
+      {
+        id: "pdf",
+        name: "資料.pdf",
+        mimeType: "application/pdf",
+        folder: "team",
+        body: "本文は返さない",
+      },
+      { id: "local", name: "秘密_L.md", mimeType: "text/markdown" },
+    ],
+  });
+  const view = await automationView(
+    { PROJECT_CONFIG: '{"projects":[]}' },
+    store,
+  );
+  assert.deepEqual(
+    view.sources.map((item) => item.id),
+    ["doc"],
+  );
+  assert.deepEqual(view.unsupportedSources, [
+    {
+      id: "pdf",
+      name: "資料.pdf",
+      folder: "team",
+      mimeType: "application/pdf",
+    },
+  ]);
+  assert.equal(view.run, null);
+});
 function remote() {
   let items = [],
     writes = 0,
