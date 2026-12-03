@@ -38,6 +38,7 @@ async function unlock(envelope, passphrase) {
     throw Error();
   return value.key;
 }
+let stage = "arguments";
 try {
   const [action, file, backupFile, ...extra] = process.argv.slice(2);
   if (
@@ -48,8 +49,11 @@ try {
   )
     throw Error();
   let input = "";
+  // パイプの分割位置が日本語の途中でも文字を壊さない。
+  process.stdin.setEncoding("utf8");
+  stage = "input";
   for await (const chunk of process.stdin) {
-    input += chunk.toString("utf8");
+    input += chunk;
     if (input.length > 8192) throw Error();
   }
   const values = JSON.parse(input);
@@ -61,6 +65,7 @@ try {
       !/^[A-Za-z0-9+/]{43}=$/.test(values.key)
     )
       throw Error();
+    stage = "encrypt";
     const envelope = {
       format: purpose,
       version: 1,
@@ -69,10 +74,12 @@ try {
         values.passphrase,
       ),
     };
+    stage = "write";
     await writeFile(file, JSON.stringify(envelope), {
       flag: "wx",
       mode: 0o600,
     });
+    stage = "readback";
     if (
       (await unlock(
         JSON.parse(await boundedRead(file, 16 * 1024)),
@@ -85,14 +92,17 @@ try {
     );
   } else {
     if (!backupFile) throw Error();
+    stage = "unlock";
     const key = await unlock(
       JSON.parse(await boundedRead(file, 16 * 1024)),
       values.passphrase,
     );
+    stage = "decrypt-backup";
     const backup = await openScheduledBackup(
       await boundedRead(backupFile, 12 * 1024 * 1024),
       key,
     );
+    stage = "validate-backup";
     assertBackupEnvelope(backup);
     console.log(
       "端末に依存しない鍵ファイルで、指定バックアップの復号と形式確認に成功しました。平文は保存していません。",
@@ -102,5 +112,7 @@ try {
   console.error(
     "鍵ファイルの処理に失敗しました。入力・パスフレーズ・ファイル・保存先を確認してください。既存ファイルは上書きしません。",
   );
+  // 固定の処理名だけを示し、例外本文・入力・パスを出力しない。
+  console.error(`処理段階: ${stage}`);
   process.exitCode = 1;
 }
