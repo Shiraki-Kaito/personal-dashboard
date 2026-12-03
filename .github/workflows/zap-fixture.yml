@@ -10,12 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.3'
+          package-manager-cache: false
       - run: npm ci
       - run: npm run build
       - name: Start loopback fixture with no real credentials
@@ -34,7 +35,7 @@ jobs:
           docker run --rm --network host -v "$PWD/.security-tools/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy@sha256:5ca82326d46caeb263d64ace43af453219ba1c86375017d079b315680e24e2d7 zap-baseline.py -t http://127.0.0.1:9876/ -m 1 -T 5 -c baseline.conf -J report.json -w report.md
       - name: Save synthetic scan evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zap-synthetic-evidence
           path: .security-tools/zap/
