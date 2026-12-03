@@ -70,10 +70,17 @@ export function registrationBody(candidate, operationId) {
     text.replace(/[\\`*_{}\[\]<>!#]/g, "\\$&").replaceAll("@", "@\u200b");
   return [
     "ダッシュボードが元情報から抽出した対応事項です。",
-    candidate.due ? "期限: " + candidate.due : "期限: 元情報で確定できません",
+    candidate.due
+      ? "期限: " + candidate.due
+      : candidate.humanConfirmed
+        ? "期限: なし（本人確認済み）"
+        : "期限: 元情報で確定できません",
+    ...(candidate.humanConfirmed ? ["担当・対応内容は本人確認済みです。"] : []),
     "根拠: " + candidate.sourceUrl,
     "根拠の記載: " + quote(candidate.evidence.slice(0, 300)),
-    "期限は本文に記録しています。Projectの期限フィールドは必要に応じて編集してください。",
+    candidate.humanConfirmed
+      ? "本人が確認した状態・期限はProjectフィールドへ反映し、再取得して照合します。"
+      : "期限は本文に記録しています。Projectの期限フィールドは必要に応じて編集してください。",
     `<!-- personal-dashboard-source:${candidate.id} -->`,
     `<!-- personal-dashboard-task:${operationId} -->`,
   ].join("\n\n");

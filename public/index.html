@@ -1109,7 +1109,7 @@
         <section class="settings-section">
           <details id="automationSettings"><summary>Drive・メールからGitHubへ自動登録</summary>
             <p>選んだ取得対象から、明確な依頼・本人のNext Actionだけを本人所有の非公開Projectへ登録します。根拠の一部と元情報へのリンクをGitHubに保存します。曖昧なものは確認待ちです。</p>
-            <p>毎時実行・1回最大5件。無人運用用GitHubを認可するとログアウト後も動作し、期限付きトークンを自動更新します。認可失効・更新結果不明時は停止します。期限はタスク本文へ記録し、Projectの期限フィールドは自動設定しません。</p>
+            <p>毎時実行・1回最大5件。無人運用用GitHubを認可するとログアウト後も動作し、期限付きトークンを自動更新します。認可失効・更新結果不明時は停止します。自動抽出の期限は本文へ記録します。本人確認済みの候補は、確認した状態・期限をProjectフィールドにも反映して照合します。</p>
             <form id="automationForm">
               <p id="automationConnection" role="status"></p>
               <button type="button" class="button button-small" id="automationConnect">無人運用用GitHubを認可・再接続</button>

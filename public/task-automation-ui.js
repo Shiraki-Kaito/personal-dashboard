@@ -4,6 +4,9 @@ const el = (id) => document.getElementById(id);
 let view = null,
   busy = false;
 const phases = {
+  excluded: "対応不要・登録対象外",
+  approved: "本人確認済み・登録待ち",
+  "fields-pending": "状態・期限の反映確認待ち",
   review: "確認待ち",
   queued: "次回処理待ち",
   confirmed: "GitHub反映照合済み",
@@ -133,6 +136,103 @@ function unsupportedGroup(items) {
   }
   return [group];
 }
+function reviewControls(item, config) {
+  const panel = document.createElement("details");
+  panel.append(
+    text(
+      "summary",
+      item.reviewRevision
+        ? "保存した判断を見直す"
+        : "担当・状態・期限を確認する",
+    ),
+  );
+  panel.append(
+    text(
+      "p",
+      "本人の担当で、現在も必要な作業か確認してください。「保存」は判断の保存だけです。有効な自動登録は次回処理でGitHubへ反映します。内容が変わった場合は再確認します。",
+    ),
+  );
+  if (item.reviewChanged)
+    panel.append(
+      text(
+        "p",
+        "前回確認後に元情報または設定が変わりました。元情報を開いて再確認してください。",
+      ),
+    );
+  const field = (caption, node) => {
+    const label = document.createElement("label");
+    label.append(text("span", caption), node);
+    const row = document.createElement("p");
+    row.append(label);
+    panel.append(row);
+    return node;
+  };
+  const title = field("タスク名", document.createElement("input"));
+  title.value = item.title;
+  title.maxLength = 180;
+  const status = field("GitHubの状態", document.createElement("select"));
+  status.append(text("option", "状態を選択"));
+  status.firstChild.value = "";
+  for (const option of view.reviewOptions || []) {
+    const node = text("option", option.name);
+    node.value = option.id;
+    status.append(node);
+  }
+  if (item.status) status.value = item.status;
+  const due = field("期限（空欄は期限なし）", document.createElement("input"));
+  due.type = "date";
+  due.value = item.due || "";
+  const checked = field(
+    "自分の担当・未完了の作業で、状態と期限を確認した",
+    document.createElement("input"),
+  );
+  checked.type = "checkbox";
+  const perform = async (decision) => {
+    if (busy) return;
+    if (
+      decision === "accept" &&
+      (!checked.checked || !status.value || !title.value.trim())
+    ) {
+      el("automationStatus").textContent =
+        "担当・未完了の確認、タスク名、状態を入力してください";
+      return;
+    }
+    const message =
+      decision === "accept"
+        ? `「${title.value}」を本人確認済みとして保存します。状態：${status.selectedOptions[0].textContent}、期限：${due.value || "なし"}。自動登録が有効なら次回処理で非公開GitHub Projectへ登録します。`
+        : decision === "ignore"
+          ? "この候補を対応不要として保存し、同じ内容の自動登録を止めます。元メール・Drive資料は変更しません。"
+          : "保存した判断を解除し、元情報からの判定に戻します。";
+    if (!(await confirmAction(message, "判断を保存"))) return;
+    await update({
+      action: "review",
+      id: item.id,
+      version: item.version,
+      reviewRevision: item.reviewRevision,
+      configRevision: config.revision,
+      decision,
+      title: title.value,
+      status: status.value,
+      due: due.value || null,
+    });
+  };
+  const accept = text("button", "本人確認済みとして保存");
+  accept.type = "button";
+  accept.disabled = !(view.reviewOptions || []).length;
+  accept.onclick = () => perform("accept");
+  const ignore = text("button", "対応不要として保存");
+  ignore.type = "button";
+  ignore.onclick = () => perform("ignore");
+  panel.append(accept, ignore);
+  if (view.reviewOptionsError) panel.append(text("p", view.reviewOptionsError));
+  if (item.reviewRevision) {
+    const reset = text("button", "判断を解除");
+    reset.type = "button";
+    reset.onclick = () => perform("reset");
+    panel.append(reset);
+  }
+  return panel;
+}
 function render(result) {
   view = result;
   const config = view.config;
@@ -232,53 +332,61 @@ function render(result) {
     ...(config.driveMode === "all"
       ? unsupportedGroup(view.unsupportedSources || [])
       : []),
-    ...(run?.candidates || []).map((item) => {
-      const row = document.createElement("article");
-      row.append(
-        text("strong", item.title),
-        text("p", (phases[item.phase] || item.phase) + " · " + item.reason),
-      );
-      if (item.due) row.append(text("p", "期限 " + item.due));
-      if (item.sourceName || item.observedDate)
-        row.append(
-          text(
-            "small",
-            [
-              item.sourceName,
-              item.observedDate && "記載日 " + item.observedDate,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-        );
-      if (item.evidence) {
-        const evidence = document.createElement("details");
-        evidence.append(
-          text("summary", "判定の根拠"),
-          text("p", item.evidence),
-        );
-        row.append(evidence);
-      }
-      if (item.sourceUrl) {
-        const link = text("a", "元情報を開く");
-        link.href = item.sourceUrl;
-        link.target = "_blank";
-        link.rel = "noreferrer";
-        row.append(link);
-      }
-      const project = view.projects.find(
-        (project) => project.project === config.project,
-      );
-      if (item.itemId && project?.url) {
-        const link = text("a", " GitHub Projectを開く");
-        link.href = project.url;
-        link.target = "_blank";
-        link.rel = "noreferrer";
-        row.append(link);
-      }
-      return row;
-    }),
+    ...candidateGroups(run?.candidates || [], config),
   );
+}
+function candidateGroups(items, config) {
+  const active = [],
+    excluded = document.createElement("details");
+  const ignored = items.filter((item) => item.phase === "excluded");
+  excluded.append(text("summary", `対応不要として保存 ${ignored.length}件`));
+  for (const item of items) {
+    const row = document.createElement("article");
+    row.append(
+      text("strong", item.title),
+      text("p", (phases[item.phase] || item.phase) + " · " + item.reason),
+    );
+    if (item.due) row.append(text("p", "期限 " + item.due));
+    if (item.sourceName || item.observedDate)
+      row.append(
+        text(
+          "small",
+          [item.sourceName, item.observedDate && "記載日 " + item.observedDate]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      );
+    if (item.evidence) {
+      const evidence = document.createElement("details");
+      evidence.append(text("summary", "判定の根拠"), text("p", item.evidence));
+      row.append(evidence);
+    }
+    if (item.sourceUrl) {
+      const link = text("a", "元情報を開く");
+      link.href = item.sourceUrl;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      row.append(link);
+    }
+    const project = view.projects.find(
+      (project) => project.project === config.project,
+    );
+    if (item.itemId && project?.url) {
+      const link = text("a", " GitHub Projectを開く");
+      link.href = project.url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      row.append(link);
+    }
+    if (
+      !item.itemId &&
+      !["unknown", "conflict", "source-changed"].includes(item.phase)
+    )
+      row.append(reviewControls(item, config));
+    if (item.phase === "excluded") excluded.append(row);
+    else active.push(row);
+  }
+  return [...active, ...(ignored.length ? [excluded] : [])];
 }
 async function update(body) {
   if (busy) return;

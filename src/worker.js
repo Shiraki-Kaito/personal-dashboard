@@ -6,7 +6,7 @@ import { gmailNotificationConnect, disconnectGmailNotification } from "./notific
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
-import {automationView,saveAutomation,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
+import {automationView,saveAutomation,saveAutomationReview,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
 import { searchNotes } from "./notes-search.js";
 import { noteDrafts } from "./note-drafts.js";
 import { noteTaskLinksView, changeNoteTaskLink } from "./note-task-links.js";
@@ -395,11 +395,12 @@ export class Dashboard extends DurableObject {
           }
           else if(input.action==='disconnect') {await stopAutomation(storage);await disconnectAutomation(storage);}
           else if(input.action==='configure')await saveAutomation(this.env,storage,input,transport(session.token));
+          else if(input.action==='review')await saveAutomationReview(this.env,storage,input,transport(session.token));
           else if(input.action==='stop')await stopAutomation(storage);
           else if(input.action==='run')await runTaskAutomation(this.env,storage,{force:true});
           else throw new InputError('自動登録の操作が不正です');
         }
-        return Response.json(await automationView(this.env,storage));
+        return Response.json(await automationView(this.env,storage,transport(session.token)));
       }
       if (action === "session") return Response.json({expiresAt:session.expires});
       if (action === "health") return Response.json(await healthView(this.env, storage));

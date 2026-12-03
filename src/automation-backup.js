@@ -1,5 +1,10 @@
 import { InputError } from "./sync.js";
 import { validReporterAliases } from "./automation-names.js";
+import {
+  reviewPrefix,
+  maximumReviews,
+  reviewKey,
+} from "./automation-review.js";
 
 const registrationPrefix = "automation:registration:";
 const maximumRecords = 1000;
@@ -47,6 +52,22 @@ export async function createAutomationBackup(storage, scope) {
   const backup = {
     config: config ? pick(config, configFields) : null,
     records: [...records.values()].map((record) => pick(record, recordFields)),
+    reviews: [
+      ...(
+        await storage.list({ prefix: reviewPrefix, limit: maximumReviews + 1 })
+      ).values(),
+    ].map((review) =>
+      pick(review, [
+        "project",
+        "candidateId",
+        "version",
+        "decision",
+        "confirmedAt",
+        "title",
+        "status",
+        "due",
+      ]),
+    ),
   };
   automationRestoreEntries(backup, scope);
   return backup;
@@ -64,6 +85,51 @@ export function automationRestoreEntries(value, scope) {
   const projectExists = (project) =>
     identifier(project) &&
     scope.projects.some((item) => item.project === project);
+  if (
+    value.reviews !== undefined &&
+    (!Array.isArray(value.reviews) || value.reviews.length > maximumReviews)
+  )
+    invalid();
+  for (const review of value.reviews || []) {
+    if (
+      !review ||
+      !projectExists(review.project) ||
+      !/^[a-f0-9]{64}$/.test(review.candidateId) ||
+      !/^[a-f0-9]{64}$/.test(review.version) ||
+      !["accept", "ignore"].includes(review.decision) ||
+      !Number.isSafeInteger(review.confirmedAt) ||
+      review.confirmedAt < 0 ||
+      (review.decision === "accept" &&
+        (!text(review.title, 180) ||
+          !review.title.trim() ||
+          /[\u0000-\u001f]/.test(review.title) ||
+          !identifier(review.status) ||
+          !(
+            review.due === null ||
+            (typeof review.due === "string" &&
+              /^20\d\d-\d\d-\d\d$/.test(review.due) &&
+              Number.isFinite(Date.parse(review.due)) &&
+              new Date(review.due).toISOString().slice(0, 10) === review.due)
+          )))
+    )
+      invalid();
+    const key = reviewKey(review.project, review.candidateId);
+    if (entries.has(key)) invalid();
+    entries.set(key, {
+      ...pick(review, [
+        "project",
+        "candidateId",
+        "version",
+        "decision",
+        "confirmedAt",
+        "title",
+        "status",
+        "due",
+      ]),
+      revision: crypto.randomUUID(),
+      configRevision: "restored-requires-review",
+    });
+  }
   if (value.config !== null) {
     const config = value.config;
     if (
