@@ -232,7 +232,7 @@ test("合計96KiBを超える解析結果を資料別に保存し、再読込後
 test("従来の解析記録を引き継ぎ、分割保存の失敗では移行を確定しない", async () => {
   const store = storage();
   const legacy = {
-    parserVersion: 4,
+    parserVersion: 5,
     revision: config.revision,
     scope: config.driveScope,
     entries: [

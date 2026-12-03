@@ -12,6 +12,10 @@ const day = (value) =>
   Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString().slice(0, 10) === value;
 const normalize = (text) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
+export const isExcludedMinutesTab = (title) =>
+  /^(old(?: notes)?|archive|template|過去|過去の議事録|テンプレート|テンプレ)$/i.test(
+    normalize(title),
+  );
 export function weeklyPeriod(endDate) {
   if (!day(endDate)) throw new InputError("週報の終了日を確認してください");
   const end = Date.parse(endDate + "T00:00:00+09:00") + dayMs;
@@ -74,12 +78,7 @@ export function minutesParagraphs(document) {
     if (depth > 12) throw new InputError("議事録のタブ階層が深すぎます");
     for (const tab of items || []) {
       const title = tab.tabProperties?.title || "";
-      if (
-        /^(old(?: notes)?|archive|template|過去|過去の議事録|テンプレート)$/i.test(
-          normalize(title),
-        )
-      )
-        continue;
+      if (isExcludedMinutesTab(title)) continue;
       content(
         tab.documentTab?.body?.content,
         tab.tabProperties?.tabId || "",

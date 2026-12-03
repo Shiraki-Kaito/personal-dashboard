@@ -1,6 +1,6 @@
 import { InputError } from "./sync.js";
 
-const parserVersion = 4; // 人物チップ付き名簿の識別を含めて再解析する。
+const parserVersion = 5; // 人物チップ付き名簿・テンプレタブの識別を含めて再解析する。
 const stateKey = "automation:driveScan";
 const batchSize = 3;
 const maximumSources = 200;

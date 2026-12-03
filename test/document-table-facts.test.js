@@ -199,6 +199,26 @@ test("人物チップだけの連絡先表は名簿として扱い、作業本�
   );
 });
 
+test("実資料のテンプレ略称タブを除外し、同語を含む通常の作業名は除外しない", () => {
+  const make = (title, task) => ({
+    tabProperties: { title, tabId: title },
+    documentTab: doc([header, [task, "本人", "TODO", "2026-12-02", ""]]),
+  });
+  const d = {
+    tabs: [
+      make("定例", "原稿を校正"),
+      make("テンプレ", "ひな型の作業"),
+      make("テンプレートを改善する定例", "ひな型を改訂"),
+    ],
+  };
+  const result = documentFacts(d, source, ["本人"]);
+  assert.deepEqual(
+    result.facts.map((fact) => fact.text),
+    ["原稿を校正", "ひな型を改訂"],
+  );
+  assert.equal(result.checks.length, 0);
+});
+
 test("別資料の作業を特定できる不備は無関係なタスクを止めない", async () => {
   const good = parse([
     header,

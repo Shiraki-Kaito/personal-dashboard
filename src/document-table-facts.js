@@ -1,3 +1,4 @@
+import { isExcludedMinutesTab } from "./weekly-report.js";
 // Docsの表を行・列の対応を保って解析する。書式不明はタスク単位に絞れないため停止対象。
 export function documentTableFacts(document, source, reporter, helpers) {
   const { dateIn, samePerson, normalizedText, progressStage, unfinished } =
@@ -230,12 +231,7 @@ export function documentTableFacts(document, source, reporter, helpers) {
     if (depth > 12) return;
     for (const tab of items || []) {
       const title = tab.tabProperties?.title || "";
-      if (
-        /^(old(?: notes)?|archive|template|過去|過去の議事録|テンプレート)$/i.test(
-          normalizedText(title),
-        )
-      )
-        continue;
+      if (isExcludedMinutesTab(title)) continue;
       body(
         tab.documentTab?.body?.content,
         tab.tabProperties?.tabId || "",
