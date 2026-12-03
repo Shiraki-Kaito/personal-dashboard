@@ -85,7 +85,7 @@ npm.cmd run dev
 
 既定のローカルURLは `http://localhost:8787`。ローカルでも本人認可が必要です。テストは模擬APIを使用し、通常の実行で実メール・予定・Driveを書き換えません。実サービスの接続設定がないクローンは、本人の本番保存領域に接続できません。
 
-デプロイは対象CloudflareアカウントとWorker名を確認してから `npm.cmd run deploy`。設定・秘密値の管理と検証結果は[運用資料](docs/operations.md)を参照してください。
+デプロイは対象CloudflareアカウントとWorker名を確認してから `npm.cmd run deploy`。このコマンドは`--keep-vars`で既存の本番変数を保持します。変数を削除・変更する場合は対象を確認して別途行います。設定・秘密値の管理と検証結果は[運用資料](docs/operations.md)を参照してください。
 
 ## 残っていること
 
