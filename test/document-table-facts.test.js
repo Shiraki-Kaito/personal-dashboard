@@ -160,6 +160,45 @@ test("実資料の空欄の名簿表をタスクにせず、空白区切りの�
   assert.equal(result.checks.length, 0);
 });
 
+test("人物チップだけの連絡先表は名簿として扱い、作業本文が混じれば保留する", () => {
+  const roster = table([
+    ["名前", ""],
+    ["架空メンバー", ""],
+  ]);
+  const cell = roster.table.tableRows[1].tableCells[1];
+  cell.content = [
+    {
+      paragraph: {
+        elements: [
+          { person: { personProperties: { name: "Example Member" } } },
+          { textRun: { content: "\n" } },
+        ],
+      },
+    },
+  ];
+  const d = {
+    body: {
+      content: [
+        p("2026-12-02 定例"),
+        table([
+          ["担当者", "完了", "Next Actions"],
+          ["本人", "", "原稿を校正"],
+        ]),
+        roster,
+      ],
+    },
+  };
+  assert.equal(documentFacts(d, source, ["本人"]).checks.length, 0);
+  cell.content[0].paragraph.elements.push({
+    textRun: { content: "資料を提出" },
+  });
+  assert.ok(
+    documentFacts(d, source, ["本人"]).checks.some(
+      (check) => check.code === "doc_table",
+    ),
+  );
+});
+
 test("別資料の作業を特定できる不備は無関係なタスクを止めない", async () => {
   const good = parse([
     header,

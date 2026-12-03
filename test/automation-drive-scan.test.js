@@ -67,15 +67,28 @@ test("全Drive資料を再起動相当の読戻し後も巡回し、全件が揃
   );
 });
 test("取得フィールドの旧版キャッシュを完全取得とせず、新版で再解析する", async () => {
-  const store=storage();
-  for(const at of [100,200,300]) await scanAutomationDrive(store,config,catalog,at,read);
-  const state=await store.get("automation:driveScan");
-  await store.put("automation:driveScan",{...state,parserVersion:2});
-  for(const [key,value] of await store.list({prefix:"automation:driveSource:"})) await store.put(key,{...value,parserVersion:2});
-  const refreshed=await scanAutomationDrive(store,config,catalog,400,read);
-  assert.equal(refreshed.complete,false);
-  assert.equal(refreshed.sources.length,3);
-  assert.equal((await store.list({prefix:"automation:driveSource:"})).size,3);
+  const store = storage();
+  for (const at of [100, 200, 300])
+    await scanAutomationDrive(store, config, catalog, at, read);
+  const state = await store.get("automation:driveScan");
+  await store.put("automation:driveScan", { ...state, parserVersion: 2 });
+  for (const [key, value] of await store.list({
+    prefix: "automation:driveSource:",
+  }))
+    await store.put(key, { ...value, parserVersion: 2 });
+  const refreshed = await scanAutomationDrive(
+    store,
+    config,
+    catalog,
+    400,
+    read,
+  );
+  assert.equal(refreshed.complete, false);
+  assert.equal(refreshed.sources.length, 3);
+  assert.equal(
+    (await store.list({ prefix: "automation:driveSource:" })).size,
+    3,
+  );
 });
 
 test("失敗資料で後続を止めず、不完全読取・未対応形式を隠さない", async () => {
@@ -219,7 +232,7 @@ test("合計96KiBを超える解析結果を資料別に保存し、再読込後
 test("従来の解析記録を引き継ぎ、分割保存の失敗では移行を確定しない", async () => {
   const store = storage();
   const legacy = {
-    parserVersion: 3,
+    parserVersion: 4,
     revision: config.revision,
     scope: config.driveScope,
     entries: [

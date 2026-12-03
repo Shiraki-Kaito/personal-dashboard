@@ -28,6 +28,20 @@ export function documentTableFacts(document, source, reporter, helpers) {
       .map((item) => paragraphText(item.paragraph))
       .filter(Boolean)
       .join("\n");
+  // 連絡先一覧の人物チップを作業本文と誤認しない。
+  // 空白以外の通常テキスト・日付・その他の要素があれば名簿と断定しない。
+  const contactCell = (cell) => {
+    const content = cell.content || [];
+    return content.every(
+      (item) =>
+        item.paragraph &&
+        (item.paragraph.elements || []).every(
+          (element) =>
+            element.person?.personProperties?.name ||
+            (element.textRun && !element.textRun.content?.trim()),
+        ),
+    );
+  };
   const issue = (message, task, heading) =>
     checks.push({
       code: "doc_table",
@@ -81,7 +95,7 @@ export function documentTableFacts(document, source, reporter, helpers) {
       due = find(/^(期限|締切|予定日)$/);
     const done = find(/^(完了|完了タスク|Done)$/i),
       next = find(/^(Next\s*Actions?|次にすること|TODO|未完了)$/i);
-    // 名前だけの出欠・名簿表には作業状態がない。空欄をタスクとは扱わない。
+    // 名前・空欄・人物チップだけの名簿表には作業状態がない。
     if (
       owner >= 0 &&
       title < 0 &&
@@ -90,7 +104,14 @@ export function documentTableFacts(document, source, reporter, helpers) {
       next < 0 &&
       values
         .slice(1)
-        .every((row) => row.every((text, i) => i === owner || !text.trim()))
+        .every((row, rowIndex) =>
+          row.every(
+            (text, i) =>
+              i === owner ||
+              !text.trim() ||
+              (!headers[i] && contactCell(rows[rowIndex + 1].tableCells[i])),
+          ),
+        )
     )
       return;
     if ([title, owner, state, date, doneDate, due, done, next].includes(-2)) {

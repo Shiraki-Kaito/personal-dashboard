@@ -236,6 +236,7 @@ function render(result) {
 }
 async function update(body) {
   if (busy) return;
+  const previousAttempt = view?.run?.lastAttempt;
   busy = true;
   for (const node of el("automationForm").elements) node.disabled = true;
   try {
@@ -263,6 +264,19 @@ async function update(body) {
       return;
     }
     render(result);
+    if (
+      body?.action === "run" &&
+      result.config?.enabled &&
+      previousAttempt &&
+      result.run?.lastAttempt === previousAttempt
+    ) {
+      el("automationStatus").append(
+        text(
+          "p",
+          "短時間の再実行を抑制しています。新しい調査は行っていません。前回の試行から1分以上あけてください。",
+        ),
+      );
+    }
   } catch (error) {
     el("automationStatus").textContent = error.message;
   } finally {
