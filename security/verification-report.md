@@ -229,3 +229,11 @@ Docs表の列対応、担当者と日付、別資料の同一作業の矛盾・�
 公開保存は、既存公開済みbc06445を基点にコード4ファイル・架空データのテスト3ファイルのみを分離したcodex/task-automation-followup（0c0cceb）で実施した。拒否対象の追加運用記録とそれを含むローカルコミットは履歴ごと除外。改行以外は全504テスト済み・本番反映済みソースと一致し、秘密パターン1353対象0件を確認した。この限定差分は自動承認審査を通過してpush成功。元のfeature/source-task-automationをそのままpushする判断は引き続き保留する。
 
 本番の読み取り専用継続取得は13:18:10に9/69資料へ進んだ。手動で再調査を起動せず、次回13:19:10の予定を表示。全巡回完了はまだ確認していない。
+
+### CIランタイムの更新
+
+CIのNode20廃止警告を受け、公式定義でNode24を確認したcheckout v7.0.1、setup-node v7.2.0、upload-artifact v7.0.2へ完全SHA固定で更新。contents:read、persist-credentials:false、実行Node24.22.3、成果物の7日保持を維持し、自動パッケージキャッシュは明示的に無効とした。アプリの本番再デプロイは不要な変更。公式情報: https://github.com/actions/checkout/releases/tag/v7.0.1 、https://github.com/actions/setup-node/releases/tag/v7.2.0 、https://github.com/actions/upload-artifact/releases/tag/v7.0.2 。
+
+公開コード限定ブランチcd1c201のsecurity-checks 47034634405は成功し、従来のNode20警告は表示されなかった。再解析は13:21:10に18/69へ進み、全件取得前の登録停止を維持している。
+
+同コミットのCodeQL 47034634440・模擬認証付きZAP 47034634315も成功。security-checksの注釈APIは空配列で、Node20廃止警告の解消を照合した。
