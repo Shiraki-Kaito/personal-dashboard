@@ -78,7 +78,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "recovery-checkpoint", "scheduled-backup", "backup-drive", "backup-drive-auth", "task-registration", "task-sources", "automation-drive-scan", "automation-names", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
+      "auth", "request-security", "security-monitor", "recovery-checkpoint", "scheduled-backup", "backup-drive", "backup-drive-auth", "task-registration", "task-sources", "automation-drive-scan", "automation-names", "automation-review", "automation-fields", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
       "github",
       "sync",
       "catalog",
@@ -293,7 +293,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       .find((x) => x.startsWith("__Host-dashboard_session"))
       .split(";")[0];
     assert.equal(await (await request("/")).text(), "private dashboard");
-    for(const action of ['connect','disconnect','configure','run','stop'])
+    for(const action of ['connect','disconnect','configure','run','stop','review'])
       assert.equal((await request('/api/automation',{action},'https://other.test')).status,403);
     for(const badOrigin of ['', 'null', origin+'.attacker.test', 'http://dashboard.test'])
       assert.equal((await request('/api/automation',{action:'connect'},badOrigin)).status,403);

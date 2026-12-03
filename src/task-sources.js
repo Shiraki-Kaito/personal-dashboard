@@ -47,6 +47,13 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
     result.push({
       id: await candidateDigest("mail:" + group.caseKey),
       kind: "mail",
+      sourceVersion: await candidateDigest(
+        JSON.stringify([
+          group.latestAt,
+          sources.map((item) => [item.accountId, item.messageId, item.title]),
+          timings,
+        ]),
+      ),
       title: ((timing?.action || "対応内容を確認") + "：" + group.label).slice(
         0,
         180,
@@ -124,6 +131,9 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
     result.push({
       id: await candidateDigest("drive:" + key),
       kind: "drive",
+      sourceVersion: await candidateDigest(
+        JSON.stringify(entries.map((item) => [item.source.id, item.fact])),
+      ),
       sourceName: source.name || "Drive資料",
       observedDate: fact.date || null,
       title: fact.text.slice(0, 180),

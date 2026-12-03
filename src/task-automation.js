@@ -1,7 +1,13 @@
 import { InputError } from "./sync.js";
 import { validReporterAliases } from "./automation-names.js";
 import { projectsFrom, catalog } from "./catalog.js";
-import { transport } from "./github.js";
+import { transport, projectSettings } from "./github.js";
+import {
+  reviewCandidate,
+  reviewKey,
+  saveCandidateReview,
+} from "./automation-review.js";
+import { initializeReviewedFields } from "./automation-fields.js";
 import { automationToken, connectionView } from "./automation-connection.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { reportSourceCatalog } from "./progress-sources.js";
@@ -81,12 +87,72 @@ export async function stopAutomation(storage) {
       revision: crypto.randomUUID(),
     });
 }
-export async function automationView(env, storage) {
+export async function automationView(env, storage, request = null) {
   const config = await storage.get(configKey);
   const drive = await storage.get("drive:cache");
   const sourceCatalog = reportSourceCatalog(drive);
+  let reviewOptions = [],
+    reviewOptionsError = null;
+  const project = projectsFrom(env.PROJECT_CONFIG).find(
+    (item) => item.project === config?.project,
+  );
+  if (request && project) {
+    try {
+      reviewOptions = (await projectSettings(project, request)).options || [];
+    } catch {
+      reviewOptionsError =
+        "GitHubの状態一覧を取得できません。登録確認は再取得後に行ってください";
+    }
+  }
+  const run = await storage.get("automation:run");
+  if (run && config)
+    run.candidates = await Promise.all(
+      (run.candidates || []).map(async (candidate) => {
+        const original = candidate.originalCandidate || candidate;
+        const reviewed = await reviewCandidate(
+          original,
+          await storage.get(reviewKey(config.project, candidate.id)),
+          config,
+        );
+        return {
+          ...candidate,
+          ...reviewed,
+          originalCandidate: original,
+          reason:
+            candidate.itemId ||
+            [
+              "unknown",
+              "conflict",
+              "duplicate-review",
+              "source-changed",
+            ].includes(candidate.phase)
+              ? candidate.reason
+              : reviewed.reason,
+          phase:
+            candidate.itemId ||
+            [
+              "unknown",
+              "conflict",
+              "duplicate-review",
+              "source-changed",
+            ].includes(candidate.phase)
+              ? candidate.phase
+              : reviewed.excluded
+                ? "excluded"
+                : reviewed.reviewChanged
+                  ? "review"
+                  : reviewed.humanConfirmed
+                    ? "approved"
+                    : ["excluded", "approved"].includes(candidate.phase)
+                      ? "review"
+                      : candidate.phase,
+        };
+      }),
+    );
   return {
     connection: await connectionView(storage),
+    reviewOptions,
+    reviewOptionsError,
     config: config || {
       revision: null,
       enabled: false,
@@ -113,8 +179,20 @@ export async function automationView(env, storage) {
         folder,
         mimeType,
       })),
-    run: (await storage.get("automation:run")) || null,
+    run: run || null,
   };
+}
+export async function saveAutomationReview(env, storage, input, request) {
+  const config = await storage.get(configKey);
+  const project = projectsFrom(env.PROJECT_CONFIG).find(
+    (item) => item.project === config?.project && item.mode === "production",
+  );
+  if (!project) throw new InputError("登録先Projectを再確認してください");
+  const settings =
+    input.decision === "accept"
+      ? await projectSettings(project, request)
+      : { options: [] };
+  await saveCandidateReview(storage, input, settings.options || []);
 }
 export async function saveAutomation(env, storage, input, request) {
   const view = await automationView(env, storage);
@@ -245,6 +323,8 @@ export async function runTaskAutomation(
     const candidateBudget =
       maximumRegistrations - (orphanRecords.length ? 1 : 0);
     let processed = 0;
+    let fieldAttempts = 0;
+    const attemptedFields = new Set();
     const api = request || transport(token);
     // 固定の先頭100件や確認待ち5件で後続が永久に止まらないよう、次回の開始点を保存する。
     const offset =
@@ -254,15 +334,24 @@ export async function runTaskAutomation(
       ...result.candidates.slice(0, offset),
     ];
     let visited = 0;
-    for (const candidate of ordered.slice(0, maximumCandidates)) {
+    for (const originalCandidate of ordered.slice(0, maximumCandidates)) {
       if (processed >= candidateBudget) break;
       visited++;
+      const candidate = {
+        ...(await reviewCandidate(
+          originalCandidate,
+          await storage.get(reviewKey(config.project, originalCandidate.id)),
+          config,
+        )),
+        originalCandidate,
+      };
       let phase = "review",
         itemId = null;
       const existing = entries.get(
         "automation:registration:" + config.project + ":" + candidate.id,
       );
-      if (existing?.phase === "confirmed") {
+      if (candidate.excluded && !existing) phase = "excluded";
+      else if (existing?.phase === "confirmed") {
         phase =
           existing.title === candidate.title &&
           existing.body === registrationBody(candidate, existing.operationId)
@@ -289,7 +378,79 @@ export async function runTaskAutomation(
         itemId = registered.itemId || null;
         processed++;
       } else if (candidate.ready) phase = "queued";
+      if (
+        candidate.humanConfirmed &&
+        phase === "confirmed" &&
+        itemId &&
+        (
+          await storage.get(
+            "automation:fields:" + config.project + ":" + candidate.id,
+          )
+        )?.step !== 2
+      ) {
+        const fields =
+          fieldAttempts < maximumRegistrations
+            ? await initializeReviewedFields(
+                storage,
+                configProject,
+                candidate,
+                itemId,
+                api,
+              )
+            : { complete: false, reason: "次回の状態・期限照合を待っています" };
+        fieldAttempts++;
+        attemptedFields.add(candidate.id);
+        if (!fields.complete) {
+          phase = "fields-pending";
+          candidate.reason =
+            "タスク作成は照合済み。状態・期限は未確定：" + fields.reason;
+        }
+      }
       run.candidates.push({ ...candidate, phase, itemId });
+    }
+    // 元情報が一覧外でも、作成済みタスクの未完了な状態・期限反映は残す。
+    const fieldJobs = await storage.list({
+      prefix: "automation:fields:" + config.project + ":",
+      limit: maximumRecords + 1,
+    });
+    for (const job of fieldJobs.values()) {
+      const current = run.candidates.find(
+        (item) => item.id === job.candidate.id,
+      );
+      if (
+        job.step === 2 ||
+        current?.reviewChanged ||
+        current?.phase === "source-changed" ||
+        attemptedFields.has(job.candidate.id) ||
+        fieldAttempts >= maximumRegistrations
+      )
+        continue;
+      const decision = await storage.get(
+        reviewKey(config.project, job.candidate.id),
+      );
+      if (
+        decision?.decision !== "accept" ||
+        decision.revision !== job.candidate.reviewRevision ||
+        decision.configRevision !== config.revision
+      )
+        continue;
+      const outcome = await initializeReviewedFields(
+        storage,
+        configProject,
+        job.candidate,
+        job.itemId,
+        api,
+      );
+      fieldAttempts++;
+      if (!run.candidates.some((item) => item.id === job.candidate.id))
+        run.candidates.push({
+          ...job.candidate,
+          itemId: job.itemId,
+          phase: outcome.complete ? "confirmed" : "fields-pending",
+          reason: outcome.complete
+            ? "以前の登録と状態・期限を照合しました"
+            : "作成済みタスクの状態・期限を再照合中：" + outcome.reason,
+        });
     }
     run.nextCandidateOffset =
       (offset + visited) % Math.max(1, result.candidates.length);
@@ -314,7 +475,7 @@ export async function runTaskAutomation(
     }
     if (visited < result.candidates.length)
       run.notice.push("今回未確認の候補があります。次回は続きから調査します。");
-    if (processed) {
+    if (processed || fieldAttempts) {
       const refreshed = await catalog(configProject, api, storage, true);
       if (refreshed.error)
         run.notice.push(
