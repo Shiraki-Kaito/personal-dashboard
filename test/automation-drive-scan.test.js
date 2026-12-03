@@ -91,6 +91,46 @@ test("失敗資料で後続を止めず、不完全読取・未対応形式を�
   assert.equal(result.complete, false);
   assert.match(result.notice, /未対応形式 1件/);
 });
+test("一巡後は失敗資料を再確認しつつ他の資料も更新し、復旧後に完全取得となる", async () => {
+  const store = storage();
+  const batches = [];
+  let failing = true;
+  const reader = async (files) => {
+    batches.push(files.map((file) => file.id));
+    return files.map((file) => ({
+      ...file,
+      status: failing && file.id === "6" ? "unread" : "read",
+      facts: [],
+      checks: [],
+    }));
+  };
+  for (const at of [100, 200, 300])
+    await scanAutomationDrive(store, config, catalog, at, reader);
+  assert.equal(new Set(batches.flat()).size, 7, "未取得資料を先に一巡する");
+  const before = await scanAutomationDrive(store, config, catalog, 400, reader);
+  assert.equal(before.complete, false);
+  assert.equal(
+    batches.at(-1).includes("6"),
+    true,
+    "直近の失敗でも復旧を再確認する",
+  );
+  assert.equal(
+    batches.at(-1).filter((id) => id !== "6").length,
+    2,
+    "他の資料の更新も進める",
+  );
+  failing = false;
+  const recovered = await scanAutomationDrive(
+    store,
+    config,
+    catalog,
+    500,
+    reader,
+  );
+  assert.equal(recovered.complete, true);
+  assert.equal(recovered.progress.sourceErrors, 0);
+});
+
 test("全件上限・応答欠落・保存上限では省略せず停止", async () => {
   const store = storage();
   await assert.rejects(

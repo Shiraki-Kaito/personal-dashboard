@@ -183,3 +183,13 @@ Docs表の列対応、担当者と日付、別資料の同一作業の矛盾・�
 依存監査でws経由のHigh3件を検出。公式GHSA-37g9-w4hg-h9qr／CVE-2026-140009はPing応答の無制限蓄積によるメモリ枯渇で、ws 8.23.0が修正版。Miniflareのws 8.21.0だけを8.23.0へ固定し、Wranglerの破壊的なダウングレードは行わなかった。開発・検証用依存であり、Worker本体へwsを組み込む変更はない。修正後npm auditは0件、全495テスト・build・限定静的125ファイル・秘密パターン1282対象0件が成功。
 
 公式情報: https://github.com/advisories/GHSA-37g9-w4hg-h9qr 、https://github.com/websockets/ws/releases/tag/8.23.0 。overrideは上流Miniflareが修正版へ更新した際に見直す。
+
+### 12月3日 昼の追加検証
+
+全496テスト、build、限定静的125ファイル、秘密パターン1316対象0件が成功。初回Windows CIでは鍵保管テストが失敗したため、固定の処理段階だけを出す診断を追加。UTF-8 BOM付きの標準入力を受け付け、文字の途中で分割されたパイプ入力も元の日本語パスフレーズで復号できるようにした。秘密値・入力・例外本文は出力しない。修正コミット459ad67のsecurity-checks（47027126613）、CodeQL（47027126611）、模擬認証付きZAP（47027126658）はすべて成功。
+
+本番b74d9b7b-f627-41f9-8d8a-825c6bfce3d1ではDocs表セル・子タブに取得フィールドを適用し、本文以外の画像・書式の肥大化を抑制した。階層・表の存在や本文を黙って省略せず、2MiB超過時の停止を維持する。公式仕様: https://developers.google.com/workspace/docs/api/how-tos/field-masks 、https://developers.google.com/workspace/docs/api/how-tos/tabs 。
+
+本番画面で通知用トークンの自動更新成功12月3日4:00:52を確認し、同時刻の実障害通知の受信箱到達と照合した。無人GitHub接続の有効期限は12月3日16:00:50。新しく追加した更新回数の観測はまだなく、今回の操作でGitHubトークン更新を強制した検証ではない。未認証のGET /api/automation と /api/health はともに401・Cache-Control: no-store（応答48バイト）を確認。
+
+追加の本人判断・認可が必要な作業は、本人の指示により保留。Slack・DevHub、iPhone/iPad実機、通知領域実操作、外部モニター確認は今回進めない。

@@ -11,7 +11,8 @@ const key = "drive:weeklySettings";
 const maximumDocumentBytes = 2 * 1024 * 1024;
 // 表セルや子タブにも同じ本文の選択を適用し、画像・書式の肥大化を防ぐ。
 // 入れ子の表は安全判定で拒否するが、その存在を省略しない。
-const paragraphFields = "paragraph(elements(textRun(content),person(personProperties(name)),dateElement(dateElementProperties(timestamp,displayText))),bullet(nestingLevel),paragraphStyle(namedStyleType))";
+const paragraphFields =
+  "paragraph(elements(textRun(content),person(personProperties(name)),dateElement(dateElementProperties(timestamp,displayText))),bullet(nestingLevel),paragraphStyle(namedStyleType))";
 const cellContentFields = `content(startIndex,${paragraphFields},table)`;
 const contentFields = `content(startIndex,${paragraphFields},table(tableRows(tableCells(tableCellStyle(rowSpan,columnSpan),${cellContentFields}))))`;
 const tabFields = `tabProperties(tabId,title),documentTab(body(${contentFields}))`;

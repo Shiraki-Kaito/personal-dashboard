@@ -60,13 +60,22 @@ export async function scanAutomationDrive(storage, config, catalog, now, read) {
     state.entries.map((entry) => [entry.source.id, entry]),
   );
   // 未取得を優先し、失敗資料だけで後続が止まらないよう最終試行順で巡回する。
-  const batch = [...files]
-    .sort(
-      (a, b) =>
-        (stored.get(a.id)?.at ?? 0) - (stored.get(b.id)?.at ?? 0) ||
-        a.id.localeCompare(b.id),
-    )
-    .slice(0, batchSize);
+  const oldestFirst = [...files].sort(
+    (a, b) =>
+      (stored.get(a.id)?.at ?? 0) - (stored.get(b.id)?.at ?? 0) ||
+      a.id.localeCompare(b.id),
+  );
+  const batch = oldestFirst.slice(0, batchSize);
+  // 全資料を一度試した後だけ、失敗の復旧用に最大1枠を確保する。
+  // 残りは古い資料の再確認に使い、恒久的な失敗で更新確認を止めない。
+  if (files.every((file) => stored.has(file.id))) {
+    const failed = oldestFirst.find(
+      (file) => stored.get(file.id).source.status !== "read",
+    );
+    if (failed && !batch.some((file) => file.id === failed.id)) {
+      batch[batch.length - 1] = failed;
+    }
+  }
   const results = await read(batch);
   for (const file of batch) {
     const source = results.find((item) => item.id === file.id);
