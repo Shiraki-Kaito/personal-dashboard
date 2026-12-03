@@ -10,7 +10,11 @@ import {
   mailTaskCandidates,
   driveTaskCandidates,
 } from "../src/task-sources.js";
-import { runTaskAutomation, stopAutomation } from "../src/task-automation.js";
+import {
+  runTaskAutomation,
+  stopAutomation,
+  continueAutomationScan,
+} from "../src/task-automation.js";
 const storage = () => {
   const data = new Map();
   return {
@@ -226,6 +230,142 @@ test("ページネーションと件数を照合し、応答欠落や総数変�
   );
 });
 const now = Date.parse("2026-11-30T03:00:00Z");
+test("継続調査は再起動後も進み、候補が登録可能でもGitHubへ書き込まない", async () => {
+  const store = storage();
+  const send = async (url, options) => {
+    assert.equal(options?.method, undefined);
+    return Response.json({ node_id: ownerId });
+  };
+  await storeAutomationGrant(
+    {},
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    now,
+  );
+  const config = {
+    enabled: true,
+    project: "project",
+    driveMode: "all",
+    revision: "v1",
+  };
+  await store.put("automation:config", config);
+  await store.put("automation:run", {
+    configRevision: "v1",
+    lastAttempt: now - 1000,
+    candidates: [],
+    nextScanAt: now,
+    continuationBatches: 0,
+  });
+  let calls = 0;
+  const collect = async () => {
+    calls++;
+    return {
+      notice: [],
+      candidates: [{ ...candidate, ready: true }],
+      progress: { checked: 3, total: 6 },
+    };
+  };
+  const first = await continueAutomationScan({}, store, { now, send, collect });
+  assert.equal(first.nextScanAt, now + 60000);
+  assert.equal(first.lastAttempt, now - 1000);
+  assert.deepEqual(first.candidates, []);
+  assert.equal(
+    (await store.list({ prefix: "automation:registration:" })).size,
+    0,
+  );
+  assert.equal(
+    await continueAutomationScan({}, store, {
+      now: now + 59999,
+      send,
+      collect,
+    }),
+    null,
+  );
+  assert.equal(calls, 1);
+  const done = await continueAutomationScan({}, store, {
+    now: now + 60000,
+    send,
+    collect: async () => ({
+      notice: [],
+      candidates: [],
+      progress: { checked: 6, total: 6, read: 5 },
+    }),
+  });
+  assert.equal(done.nextScanAt, null); // 失敗資料を無制限に再試行しない。
+  await store.put("automation:run", { ...first, nextScanAt: now + 120000 });
+  const failed = await continueAutomationScan({}, store, {
+    now: now + 120000,
+    send,
+    collect: async () => {
+      throw Error("private upstream detail");
+    },
+  });
+  assert.equal(failed.nextScanAt, null);
+  assert.ok(failed.error);
+  assert.doesNotMatch(failed.error, /private/);
+  await store.put("automation:config", { ...config, enabled: false });
+  assert.equal(
+    await continueAutomationScan({}, store, {
+      now: now + 180000,
+      send,
+      collect,
+    }),
+    null,
+  );
+});
+
+test("継続調査は設定変更・認可喪失時に進めず、上限で自動継続を止める", async () => {
+  const store = storage();
+  const config = { enabled: true, driveMode: "all", revision: "v1" };
+  await store.put("automation:config", config);
+  await store.put("automation:run", { configRevision: "old", nextScanAt: now });
+  assert.equal(
+    await continueAutomationScan({}, store, {
+      now,
+      collect: () => assert.fail(),
+    }),
+    null,
+  );
+  await store.put("automation:run", { configRevision: "v1", nextScanAt: now });
+  const failed = await continueAutomationScan({}, store, {
+    now,
+    collect: () => assert.fail(),
+  });
+  assert.ok(failed.error);
+  assert.equal(failed.nextScanAt, null);
+  const send = async () => Response.json({ node_id: ownerId });
+  await storeAutomationGrant(
+    {},
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    now,
+  );
+  await store.put("automation:run", {
+    configRevision: "v1",
+    nextScanAt: now,
+    continuationBatches: 66,
+  });
+  const capped = await continueAutomationScan({}, store, {
+    now,
+    send,
+    collect: async () => ({ notice: [], progress: { checked: 1, total: 200 } }),
+  });
+  assert.equal(capped.nextScanAt, null);
+});
 test("画面ログインが残っていても専用認可なしでは自動登録しない", async () => {
   const store = storage();
   await store.put("automation:config", { enabled: true, project: "p" });
@@ -375,16 +515,62 @@ test("ログインなしの毎時実行で100件より後の候補へ進み、�
   assert.equal(await store.get("session"), undefined);
 });
 
-test('新規候補が多くても一覧外の結果不明記録を毎回照合する',async()=>{
- const store=storage(),api=remote();
- const env={PROJECT_CONFIG:JSON.stringify({projects:[{project:'project',mode:'production'}]})};
- const send=async()=>Response.json({node_id:ownerId});
- await storeAutomationGrant(env,store,{access_token:'fixture',refresh_token:'fixture',scope:'project',expires_in:28800,refresh_token_expires_in:15897600},send,now);
- await store.put('automation:config',{enabled:true,project:'project'});
- await store.put('automation:registration:project:orphan',{project:'project',candidateId:'orphan',operationId:'fixture-id',title:'不明',body:'不明',phase:'unknown',createdAt:now-3600000});
- api.items.push({id:'existing',content:{title:candidate.title,body:''}});
- const result=await runTaskAutomation(env,store,{now,send,request:api.request,collect:async()=>({notice:[],candidates:Array.from({length:6},(_,i)=>({...candidate,id:'new-'+i,ready:true}))})});
- assert.equal(result.candidates.filter(x=>x.phase==='duplicate-review').length,4);
- assert.equal((await store.get('automation:registration:project:orphan')).lastCheckedAt,now);
- assert.equal(api.writes,0);
+test("新規候補が多くても一覧外の結果不明記録を毎回照合する", async () => {
+  const store = storage(),
+    api = remote();
+  const env = {
+    PROJECT_CONFIG: JSON.stringify({
+      projects: [{ project: "project", mode: "production" }],
+    }),
+  };
+  const send = async () => Response.json({ node_id: ownerId });
+  await storeAutomationGrant(
+    env,
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    now,
+  );
+  await store.put("automation:config", { enabled: true, project: "project" });
+  await store.put("automation:registration:project:orphan", {
+    project: "project",
+    candidateId: "orphan",
+    operationId: "fixture-id",
+    title: "不明",
+    body: "不明",
+    phase: "unknown",
+    createdAt: now - 3600000,
+  });
+  api.items.push({
+    id: "existing",
+    content: { title: candidate.title, body: "" },
+  });
+  const result = await runTaskAutomation(env, store, {
+    now,
+    send,
+    request: api.request,
+    collect: async () => ({
+      notice: [],
+      candidates: Array.from({ length: 6 }, (_, i) => ({
+        ...candidate,
+        id: "new-" + i,
+        ready: true,
+      })),
+    }),
+  });
+  assert.equal(
+    result.candidates.filter((x) => x.phase === "duplicate-review").length,
+    4,
+  );
+  assert.equal(
+    (await store.get("automation:registration:project:orphan")).lastCheckedAt,
+    now,
+  );
+  assert.equal(api.writes, 0);
 });

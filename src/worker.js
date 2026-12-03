@@ -6,7 +6,7 @@ import { gmailNotificationConnect, disconnectGmailNotification } from "./notific
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
-import {automationView,saveAutomation,stopAutomation,runTaskAutomation} from './task-automation.js';
+import {automationView,saveAutomation,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
 import { searchNotes } from "./notes-search.js";
 import { noteDrafts } from "./note-drafts.js";
 import { noteTaskLinksView, changeNoteTaskLink } from "./note-task-links.js";
@@ -178,7 +178,11 @@ export class Dashboard extends DurableObject {
           else {
             const calendarJob = await this.ctx.storage.get("agenda:calendarJob");
             if (calendarJob && calendarJob.nextAt <= Date.now()) await runCalendarBatch(this.env, this.ctx.storage);
-            else await runNextSlackBatch(this.env, this.ctx.storage);
+            else {
+              const scan = await continueAutomationScan(this.env, this.ctx.storage);
+              if (scan?.error) await recordMonitorSignal(this.ctx.storage,"scheduled");
+              if (!scan) await runNextSlackBatch(this.env, this.ctx.storage);
+            }
           }
         }
       } catch (error) {

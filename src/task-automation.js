@@ -1,4 +1,5 @@
 import { InputError } from "./sync.js";
+import { validReporterAliases } from "./automation-names.js";
 import { projectsFrom, catalog } from "./catalog.js";
 import { transport } from "./github.js";
 import { automationToken, connectionView } from "./automation-connection.js";
@@ -15,6 +16,62 @@ const maximumCandidates = 100;
 const maximumRegistrations = 5;
 const maximumRecords = 1000;
 const intervalMs = 60 * 60_000;
+const scanContinuationDelayMs = 60_000;
+const maximumContinuationBatches = 67; // 200資料を3件ずつ一巡する上限。増減が続いても無制限に回さない。
+function nextScanAt(result, config, now, batches) {
+  return config.driveMode === "all" &&
+    result.progress?.checked < result.progress?.total &&
+    batches < maximumContinuationBatches
+    ? now + scanContinuationDelayMs
+    : null;
+}
+
+// 続きの取得ではGitHubを作成・更新しない。登録は毎時実行または本人の実行に限定する。
+export async function continueAutomationScan(
+  env,
+  storage,
+  { now = Date.now(), collect = collectTaskCandidates, send = fetch } = {},
+) {
+  const config = await storage.get(configKey);
+  const run = await storage.get("automation:run");
+  if (
+    !config?.enabled ||
+    config.driveMode !== "all" ||
+    run?.configRevision !== config.revision ||
+    !run?.nextScanAt ||
+    run.nextScanAt > now
+  )
+    return null;
+  const updated = {
+    ...run,
+    nextScanAt: null,
+    lastScanAttempt: now,
+    continuationBatches: (run.continuationBatches || 0) + 1,
+  };
+  await storage.put("automation:run", updated);
+  try {
+    await automationToken(env, storage, now, send);
+    const result = await collect(env, storage, config, now);
+    updated.progress = result.progress || null;
+    updated.diagnostics = result.diagnostics || [];
+    updated.notice = [
+      ...result.notice,
+      "続きの取得は読み取り専用です。新しい候補の登録判定は次の毎時処理または「今すぐ調査・登録」で行います。",
+    ];
+    updated.lastScanSuccess = now;
+    updated.nextScanAt = nextScanAt(
+      result,
+      config,
+      now,
+      updated.continuationBatches,
+    );
+  } catch {
+    updated.error =
+      "Driveの継続調査に失敗しました。保存済みの調査を保持し、次の毎時処理または手動実行で再試行します";
+  }
+  await storage.put("automation:run", updated);
+  return updated;
+}
 export async function stopAutomation(storage) {
   const config = await storage.get(configKey);
   if (config)
@@ -35,7 +92,9 @@ export async function automationView(env, storage) {
       project: "",
       accountIds: [],
       sourceIds: [],
+      driveMode: "selected",
       reporter: "",
+      reporterAliases: [],
       driveScope: drive?.scope || null,
     },
     projects: projectsFrom(env.PROJECT_CONFIG).filter(
@@ -62,6 +121,7 @@ export async function saveAutomation(env, storage, input, request) {
     value.accountIds.some(
       (id) => !view.accounts.some((item) => item.id === id),
     ) ||
+    ![undefined, "selected", "all"].includes(value.driveMode) ||
     !Array.isArray(value.sourceIds) ||
     value.sourceIds.length > 3 ||
     new Set(value.sourceIds).size !== value.sourceIds.length ||
@@ -69,10 +129,14 @@ export async function saveAutomation(env, storage, input, request) {
       (id) => !view.sources.some((item) => item.id === id),
     ) ||
     typeof value.reporter !== "string" ||
+    !validReporterAliases(value.reporterAliases) ||
     value.reporter.length > 40 ||
     /[\u0000-\u001f]/.test(value.reporter) ||
-    (value.sourceIds.length && !value.reporter.trim()) ||
-    (!value.sourceIds.length && !value.accountIds.length)
+    ((value.sourceIds.length || value.driveMode === "all") &&
+      !value.reporter.trim()) ||
+    (!value.sourceIds.length &&
+      !value.accountIds.length &&
+      value.driveMode !== "all")
   )
     throw new InputError(
       "登録先・取得対象・本人表記・設定版を確認してください",
@@ -83,8 +147,10 @@ export async function saveAutomation(env, storage, input, request) {
     project: value.project,
     enabled: value.enabled,
     accountIds: value.accountIds,
-    sourceIds: value.sourceIds,
+    sourceIds: value.driveMode === "all" ? [] : value.sourceIds,
+    driveMode: value.driveMode || "selected",
     reporter: value.reporter.trim(),
+    reporterAliases: (value.reporterAliases || []).map((name) => name.trim()),
     driveScope: drive?.scope || null,
     revision: crypto.randomUUID(),
   });
@@ -109,6 +175,9 @@ export async function runTaskAutomation(
   if (!force && last?.lastAttempt && now - last.lastAttempt < intervalMs)
     return;
   const run = {
+    configRevision: config.revision,
+    nextScanAt: null,
+    continuationBatches: 0,
     lastAttempt: now,
     lastSuccess: last?.lastSuccess || null,
     candidates: [],
@@ -134,6 +203,9 @@ export async function runTaskAutomation(
       );
     const result = await collect(env, storage, config, now);
     run.notice = result.notice;
+    run.diagnostics = result.diagnostics || [];
+    run.progress = result.progress || null;
+    run.nextScanAt = nextScanAt(result, config, now, 0);
     if (result.candidates.length > maximumCandidates)
       run.notice.push(
         "候補100件の上限を超えています。残りは次回以降の確認が必要です。",
@@ -234,6 +306,7 @@ export async function runTaskAutomation(
     }
     run.lastSuccess = now;
   } catch (error) {
+    run.nextScanAt = null;
     run.error =
       error instanceof InputError
         ? error.message

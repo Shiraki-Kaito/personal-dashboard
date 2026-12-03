@@ -1,3 +1,4 @@
+import { documentTableFacts } from "./document-table-facts.js";
 import { InputError } from "./sync.js";
 import { minutesParagraphs } from "./weekly-report.js";
 
@@ -14,7 +15,7 @@ export const normalizedText = (value) =>
     .trim();
 const dateIn = (text) => {
   const match = String(text).match(
-    /(20\d\d)[年/.-](\d{1,2})[月/.-](\d{1,2})日?/,
+    /(20\d\d)[年/.\s-]+(\d{1,2})[月/.-](\d{1,2})日?/,
   );
   const value =
     match &&
@@ -75,16 +76,7 @@ export function documentFacts(document, source, reporter) {
       section = null;
     }
     const text = row.text.trim();
-    if (row.tableCell) {
-      if (!checks.some((check) => check.code === "doc_table"))
-        checks.push({
-          code: "doc_table",
-          sourceId: source.id,
-          message:
-            "Docsの表の列関係は未対応です。表内の値を完了タスクとして推測せず除外しました",
-        });
-      continue;
-    }
+    if (row.tableCell) continue;
     const chip =
       row.dates.length === 1 && Number.isFinite(Date.parse(row.dates[0]))
         ? new Date(Date.parse(row.dates[0]) + 9 * 3600000)
@@ -184,6 +176,7 @@ export function documentFacts(document, source, reporter) {
         message: "実施日・議事録の日付を確認できない記載",
         sourceId: source.id,
         text,
+        scope: "task", taskKey: entry.taskKey,
       });
       continue;
     }
@@ -192,6 +185,7 @@ export function documentFacts(document, source, reporter) {
         message: "完了欄と未完了・予定の記載が食い違います",
         sourceId: source.id,
         text,
+        scope: "task", taskKey: entry.taskKey,
       });
       continue;
     }
@@ -208,12 +202,15 @@ export function documentFacts(document, source, reporter) {
           "以前の実績を指す表現があります。実施日と新規性を確認してください",
         sourceId: source.id,
         text,
+        scope: "task", taskKey: entry.taskKey,
       });
       continue;
     }
     facts.push(entry);
   }
-  if (!facts.length)
+  const tables = documentTableFacts(document, source, reporter, {dateIn,samePerson,normalizedText,progressStage,unfinished});
+  facts.push(...tables.facts); checks.push(...tables.checks); dates.push(...tables.dates);
+  if (!facts.length && !checks.length)
     checks.push({
       message:
         "対応する見出し・日付・担当者付きの完了／Next Actionsを抽出できませんでした",

@@ -63,6 +63,10 @@ test("期限前に一度だけ更新し、本人照合済みの新トークン�
     "rotated",
   );
   assert.equal(refresh, 1);
+  const view = await connectionView(store);
+  assert.equal(view.lastRefreshAt, at);
+  assert.equal(view.refreshCount, 1);
+  assert.doesNotMatch(JSON.stringify(view), /rotated|refreshToken/);
 });
 test("更新応答喪失後は再起動相当でも再送せず、再認可を要求する", async () => {
   const store = storage();

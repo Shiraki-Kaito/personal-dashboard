@@ -34,6 +34,8 @@ export async function connectionView(storage) {
         checkedAt: value.checkedAt,
         expiresAt: value.expiresAt,
         refreshExpiresAt: value.refreshExpiresAt,
+        lastRefreshAt: value.lastRefreshAt || null,
+        refreshCount: value.refreshCount || 0,
       }
     : { state: "disconnected" };
 }
@@ -122,7 +124,13 @@ export async function automationToken(
         send,
         now,
       );
-      value = await storage.get(key);
+      const refreshed = await storage.get(key);
+      value = {
+        ...refreshed,
+        lastRefreshAt: now,
+        refreshCount: (value.refreshCount || 0) + 1,
+      };
+      await storage.put(key, value);
     } catch {
       throw new InputError(reconnectMessage + "（トークン更新の結果未確認）");
     }

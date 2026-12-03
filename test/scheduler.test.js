@@ -47,3 +47,26 @@ test("未接続でも毎時の起動時刻を記録し、取得成功にしな�
   assert.equal(record.lastTriggeredAt, "2026-11-11T04:00:00.000Z");
   assert.ok(record.error);
 });
+
+test("自動タスク調査の続きは停止・設定変更時にAlarmへ残さない", async () => {
+  const s = memory();
+  await s.put("automation:config", {
+    enabled: true,
+    driveMode: "all",
+    revision: "v1",
+  });
+  await s.put("automation:run", { configRevision: "v1", nextScanAt: 2000 });
+  assert.equal(await nextAlarmAt(s, 1000), 2000);
+  await s.put("automation:config", {
+    enabled: false,
+    driveMode: "all",
+    revision: "v1",
+  });
+  assert.equal(await nextAlarmAt(s, 1000), null);
+  await s.put("automation:config", {
+    enabled: true,
+    driveMode: "all",
+    revision: "v2",
+  });
+  assert.equal(await nextAlarmAt(s, 1000), null);
+});

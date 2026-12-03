@@ -44,6 +44,11 @@ function render(result) {
   );
   if (config.project) el("automationProject").value = config.project;
   el("automationReporter").value = config.reporter;
+  el("automationReporterAliases").value = (config.reporterAliases || []).join(
+    "\n",
+  );
+  el("automationDriveMode").value = config.driveMode || "selected";
+  el("automationSources").parentElement.hidden = config.driveMode === "all";
   el("automationEnabled").checked = config.enabled;
   choices("automationAccounts", view.accounts, config.accountIds);
   choices("automationSources", view.sources, config.sourceIds);
@@ -56,6 +61,23 @@ function render(result) {
   };
   el("automationConnection").textContent =
     "無人運用用GitHub: " + (states[connection?.state] || "要確認");
+  if (connection?.expiresAt)
+    el("automationConnection").append(
+      text(
+        "small",
+        " ／ 現在の有効期限 " +
+          new Date(connection.expiresAt).toLocaleString("ja-JP"),
+      ),
+    );
+  if (connection?.lastRefreshAt)
+    el("automationConnection").append(
+      text(
+        "small",
+        " ／ 自動更新成功 " +
+          new Date(connection.lastRefreshAt).toLocaleString("ja-JP") +
+          `（記録開始後${connection.refreshCount}回）`,
+      ),
+    );
   const run = view.run;
   el("automationStatus").textContent =
     (config.enabled ? "自動登録有効" : "自動登録停止中") +
@@ -64,14 +86,114 @@ function render(result) {
       (run?.lastSuccess
         ? "最終調査 " + new Date(run.lastSuccess).toLocaleString("ja-JP")
         : "未実行"));
+  if (run?.lastAttempt)
+    el("automationStatus").append(
+      text(
+        "span",
+        " ／ 最終試行 " + new Date(run.lastAttempt).toLocaleString("ja-JP"),
+      ),
+    );
   el("automationResults").replaceChildren(
+    ...(run?.nextScanAt
+      ? [
+          text(
+            "p",
+            "未調査の続きは " +
+              new Date(run.nextScanAt).toLocaleString("ja-JP") +
+              " 以降に自動取得します（画面を閉じても継続）。",
+          ),
+        ]
+      : []),
+    ...(run?.lastScanSuccess
+      ? [
+          text(
+            "p",
+            "続きの取得成功 " +
+              new Date(run.lastScanSuccess).toLocaleString("ja-JP"),
+          ),
+        ]
+      : []),
     ...(run?.notice || []).map((value) => text("p", value)),
+    ...(run?.diagnostics || []).map((item) => {
+      const row = document.createElement("details");
+      row.append(
+        text(
+          "summary",
+          item.name +
+            (item.status === "read"
+              ? "：読取済み・確認事項あり"
+              : "：本文取得失敗"),
+        ),
+      );
+      row.append(
+        text(
+          "p",
+          item.blocking
+            ? "作業を特定できない確認事項です。Drive由来の登録を停止します。"
+            : "該当する作業だけを保留します。",
+        ),
+      );
+      if (item.readAt)
+        row.append(
+          text(
+            "small",
+            "最終読取試行 " + new Date(item.readAt).toLocaleString("ja-JP"),
+          ),
+        );
+      for (const issue of item.details ||
+        (item.issues || []).map((message) => ({ message }))) {
+        row.append(
+          text(
+            "p",
+            [issue.heading, issue.task, issue.message]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+        );
+      }
+      if (item.issueCount > (item.details || []).length)
+        row.append(
+          text(
+            "small",
+            `確認事項は全${item.issueCount}件です。先頭${item.details?.length || 0}件を表示しています。`,
+          ),
+        );
+      if (item.sourceUrl) {
+        const link = text("a", "元資料を確認する");
+        link.href = item.sourceUrl;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        row.append(link);
+      }
+      return row;
+    }),
     ...(run?.candidates || []).map((item) => {
       const row = document.createElement("article");
       row.append(
         text("strong", item.title),
         text("p", (phases[item.phase] || item.phase) + " · " + item.reason),
       );
+      if (item.due) row.append(text("p", "期限 " + item.due));
+      if (item.sourceName || item.observedDate)
+        row.append(
+          text(
+            "small",
+            [
+              item.sourceName,
+              item.observedDate && "記載日 " + item.observedDate,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+        );
+      if (item.evidence) {
+        const evidence = document.createElement("details");
+        evidence.append(
+          text("summary", "判定の根拠"),
+          text("p", item.evidence),
+        );
+        row.append(evidence);
+      }
       if (item.sourceUrl) {
         const link = text("a", "元情報を開く");
         link.href = item.sourceUrl;
@@ -139,8 +261,16 @@ el("automationForm").onsubmit = async (event) => {
     enabled: el("automationEnabled").checked,
     project: el("automationProject").value,
     reporter: el("automationReporter").value,
+    reporterAliases: el("automationReporterAliases")
+      .value.split("\n")
+      .map((value) => value.trim())
+      .filter(Boolean),
     accountIds: selected("automationAccounts"),
-    sourceIds: selected("automationSources"),
+    sourceIds:
+      el("automationDriveMode").value === "all"
+        ? []
+        : selected("automationSources"),
+    driveMode: el("automationDriveMode").value,
   };
   if (
     config.enabled &&
@@ -175,4 +305,9 @@ el("automationDisconnect").onclick = async () => {
     )
   )
     await update({ action: "disconnect" });
+};
+
+el("automationDriveMode").onchange = () => {
+  el("automationSources").parentElement.hidden =
+    el("automationDriveMode").value === "all";
 };

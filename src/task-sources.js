@@ -1,3 +1,5 @@
+import { scanAutomationDrive } from "./automation-drive-scan.js";
+import { reporterNames } from "./automation-names.js";
 import { agendaHome } from "./agenda-home.js";
 import {
   reportSourceCatalog,
@@ -55,7 +57,27 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
       ready: !!ready,
       reason: ready
         ? "最新の明確な依頼と確定期限"
-        : "担当・依頼・日時・本文範囲または最新案内の確認が必要",
+        : [
+            sources.length !== 1 && "複数のメールの依頼関係を確認してください",
+            (group.pending || group.chronologyUncertain) &&
+              "最新案内・処理状況の確認が必要です",
+            !timing?.confirmed && "提出・返信の締切が未確定です",
+            timing?.confirmed &&
+              timing.date < today(now) &&
+              "締切を過ぎています",
+            entries.some(
+              (entry) => entry.contentLimited || entry.sourceStale,
+            ) && "本文の未取得部分または古い情報があります",
+            sources.some((source) => source.suggestion?.hasReceiptStatement) &&
+              "受付・提出済みの可能性があります",
+            !/提出する|返信・回答する/.test(timing?.action || "") &&
+              "提出・返信が必要な依頼と確定できません",
+            (Date.parse(group.latestAt) > now ||
+              now - Date.parse(group.latestAt) >= recentMs) &&
+              "案内の日時・古さを確認してください",
+          ]
+            .filter(Boolean)
+            .join(" ／ ") || "担当・依頼・日時・本文範囲の確認が必要",
     });
   }
   return result;
@@ -64,8 +86,8 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
   const groups = new Map();
   for (const source of sources)
     for (const fact of source.facts || []) {
-      if (!fact.personal || !fact.taskKey) continue;
-      const key = fact.taskKey;
+      if (!fact.taskKey) continue;
+      const key = fact.taskKey.normalize("NFKC").toLowerCase();
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({ source, fact });
     }
@@ -75,13 +97,24 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
       (b.fact.date || "").localeCompare(a.fact.date || ""),
     );
     const { source, fact } = entries[0];
-    if (fact.kind !== "next") continue;
+    if (fact.kind !== "next" || !fact.personal) continue;
     const conflicting = entries.some(
-      (item) => item.fact.date === fact.date && item.fact.kind !== fact.kind,
+      (item) =>
+        item.fact.date === fact.date &&
+        (item.fact.kind !== fact.kind || item.fact.personal !== fact.personal),
     );
     const ready =
       source.status === "read" &&
-      !(source.checks || []).length &&
+      !sources.some(
+        (item) =>
+          item.status !== "read" ||
+          (item.checks || []).some(
+            (check) =>
+              check.scope !== "task" ||
+              typeof check.taskKey !== "string" ||
+              check.taskKey.normalize("NFKC").toLowerCase() === key,
+          ),
+      ) &&
       !conflicting &&
       fact.date &&
       fact.date <= today(now) &&
@@ -91,6 +124,8 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
     result.push({
       id: await candidateDigest("drive:" + key),
       kind: "drive",
+      sourceName: source.name || "Drive資料",
+      observedDate: fact.date || null,
       title: fact.text.slice(0, 180),
       due: fact.due || null,
       sourceUrl:
@@ -101,7 +136,35 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
       ready: !!ready,
       reason: ready
         ? "最近の資料に本人担当のNext Actionを明記"
-        : "資料の読み取り範囲・担当・実施状況の確認が必要",
+        : [
+            sources.some((item) => item.status !== "read") &&
+              "本文未取得・取得失敗の資料があります",
+            sources.some((item) =>
+              (item.checks || []).some(
+                (check) =>
+                  check.scope !== "task" || typeof check.taskKey !== "string",
+              ),
+            ) && "作業を特定できない確認事項があります",
+            sources.some((item) =>
+              (item.checks || []).some(
+                (check) =>
+                  check.scope === "task" &&
+                  check.taskKey?.normalize("NFKC").toLowerCase() === key,
+              ),
+            ) && "同じ作業の確認事項があります",
+            conflicting && "同じ日の状態・担当者が食い違っています",
+            !fact.date && "記録日が確認できません",
+            fact.date > today(now) && "未来の日付の記録です",
+            Date.parse(fact.date) < now - recentMs &&
+              "記録が7日より前です。現在の状況を確認してください",
+            fact.due &&
+              fact.due < today(now) &&
+              "期限を過ぎています。完了状況を確認してください",
+            /候補|未定|もし|場合|検討|キャンセル|取消/.test(fact.text) &&
+              "実行が確定していない記載です",
+          ]
+            .filter(Boolean)
+            .join(" ／ ") || "資料の担当・実施状況の確認が必要",
     });
   }
   return result;
@@ -118,41 +181,64 @@ export async function collectTaskCandidates(
   const catalog = reportSourceCatalog(cache);
   const selected =
     cache?.scope === config.driveScope
-      ? catalog.filter((source) => config.sourceIds.includes(source.id))
+      ? catalog.filter(
+          (source) =>
+            config.driveMode === "all" || config.sourceIds.includes(source.id),
+        )
       : [];
-  const sources = config.sourceIds.length
-    ? await readProgressSources(env, storage, selected, [config.reporter], send)
-    : [];
+  const scan =
+    config.driveMode === "all" && cache?.scope === config.driveScope
+      ? await scanAutomationDrive(storage, config, catalog, now, (files) =>
+          readProgressSources(env, storage, files, reporterNames(config), send),
+        )
+      : null;
+  const sources = scan
+    ? scan.sources
+    : config.sourceIds.length
+      ? await readProgressSources(
+          env,
+          storage,
+          selected,
+          reporterNames(config),
+          send,
+        )
+      : [];
   const driveReady =
     !cache?.error &&
     now - Date.parse(cache?.lastSuccess) <= 90 * 60_000 &&
-    selected.length === config.sourceIds.length;
+    (config.driveMode === "all"
+      ? !!scan?.complete
+      : selected.length === config.sourceIds.length);
   const drive = await driveTaskCandidates(sources, now);
   if (!driveReady)
     for (const item of drive) {
       item.ready = false;
-      item.reason = "Drive一覧が古いか取得範囲が不完全です";
+      item.reason =
+        "Driveの未取得資料、取得失敗、または取得情報の古さを確認しています";
     }
   return {
     candidates: [
       ...(await mailTaskCandidates(home, config.accountIds, now)),
       ...drive,
     ],
+    diagnostics: scan?.diagnostics || [],
+    progress: scan?.progress || null,
     notice: [
+      scan?.notice || "",
       !home.complete
         ? "メールは保存済み重要案件の範囲です。全メールを調査した結果ではありません。"
         : "",
-      !driveReady && config.sourceIds.length
-        ? "Driveの取得状態を確認してください。"
+      !driveReady && (config.sourceIds.length || config.driveMode === "all")
+        ? "Driveの対象資料を取得し終えるまで、Drive由来の自動登録を停止します。取得失敗・古い取得情報も停止対象です。"
         : "",
       ...sources
         .flatMap((source) => source.checks || [])
         .map(
           () =>
-            "選択資料の一部を読み取れませんでした。元資料を確認してください。",
+            "資料に読取範囲・書式・日付などの確認事項があります。資料別の理由を確認してください。",
         ),
     ]
-      .filter(Boolean)
+      .filter((value, index, all) => value && all.indexOf(value) === index)
       .slice(0, 10),
   };
 }

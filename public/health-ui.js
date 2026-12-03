@@ -116,6 +116,7 @@ async function refreshHealth() {
         monitor.append(text('p',recovery.error || recovery.message));
       }
       monitor.append(text('p',monitoring.gmail?.connected?'通知専用Gmailは接続済みです。':'通知専用Gmailは未接続または再認可が必要です。'));
+      if(monitoring.gmail?.lastRefresh)monitor.append(text('p','通知用トークンの自動更新成功 '+time(monitoring.gmail.lastRefresh)));
       for(const [label,path,action,prompt,enabled] of [
         ['バックアップ用Driveを認可・再接続','/auth/backup/start',null,'本人専用バックアップに使うGoogleアカウントを選びます。アプリが扱うDriveファイルの作成・参照権限を追加します。既存のチーム資料は変更しません。',monitoring.backup?.drive?.available],
         ['本人専用バックアップフォルダを作成・確認','/api/security','createBackupFolder','表示中のバックアップ用Googleアカウントのマイドライブ直下にpersonal-dashboard-backupsを新規作成します。既存フォルダは変更しません。作成結果未確認の場合は同じIDを照合します。',monitoring.backup?.drive?.connected],

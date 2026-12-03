@@ -1116,7 +1116,9 @@
               <button type="button" class="button button-small" id="automationDisconnect">無人運用の接続を解除</button>
               <p><label>登録先Project <select id="automationProject"></select></label></p>
               <p><label>Drive資料での本人表記 <input id="automationReporter" maxlength="40" /></label></p>
+              <p><label>本人の別表記（1行に1つ、最大5件）<textarea id="automationReporterAliases" rows="2" maxlength="204"></textarea></label><small>本人と確認した表記だけを追加してください。姓や担当名からの推測はしません。</small></p>
               <fieldset><legend>対象メールアカウント</legend><div id="automationAccounts"></div></fieldset>
+              <p><label>Driveの調査範囲 <select id="automationDriveMode"><option value="selected">資料を選ぶ（最大3件）</option><option value="all">接続済みフォルダ全体を巡回</option></select></label></p><p>全体調査はサブフォルダを含むDocs・Sheetsが対象です。個人作業・除外ノートは対象外。未対応形式は件数を表示し、本文を読んだ扱いにはしません。</p>
               <fieldset><legend>対象Drive資料（最大3件）</legend><div id="automationSources"></div></fieldset>
               <p><label><input id="automationEnabled" type="checkbox" />自動登録を有効にする</label></p>
               <button class="button button-small" type="submit">設定を保存</button>

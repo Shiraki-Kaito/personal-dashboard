@@ -1,4 +1,5 @@
 import { InputError } from "./sync.js";
+import { validReporterAliases } from "./automation-names.js";
 
 const registrationPrefix = "automation:registration:";
 const maximumRecords = 1000;
@@ -6,7 +7,9 @@ const configFields = [
   "project",
   "accountIds",
   "sourceIds",
+  "driveMode",
   "reporter",
+  "reporterAliases",
   "driveScope",
 ];
 const recordFields = [
@@ -68,9 +71,12 @@ export function automationRestoreEntries(value, scope) {
       !projectExists(config.project) ||
       !uniqueIds(config.accountIds, 20) ||
       !uniqueIds(config.sourceIds, 3) ||
+      ![undefined, "selected", "all"].includes(config.driveMode) ||
       !text(config.reporter, 40) ||
+      !validReporterAliases(config.reporterAliases) ||
       /[\u0000-\u001f]/.test(config.reporter) ||
-      (config.sourceIds.length && !config.reporter.trim()) ||
+      ((config.sourceIds.length || config.driveMode === "all") &&
+        !config.reporter.trim()) ||
       !(config.driveScope === null || config.driveScope === scope.drive)
     )
       invalid();
