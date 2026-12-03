@@ -515,6 +515,75 @@ test("ログインなしの毎時実行で100件より後の候補へ進み、�
   assert.equal(await store.get("session"), undefined);
 });
 
+test("手動実行とCronの秒の揺れで次の毎時処理を飛ばさず、同じ時間帯の重複起動を止める", async () => {
+  const store = storage();
+  const env = {
+    PROJECT_CONFIG: JSON.stringify({
+      projects: [{ project: "project", mode: "production" }],
+    }),
+  };
+  const start = Date.parse("2026-12-03T03:00:50Z");
+  const send = async () => Response.json({ node_id: ownerId });
+  await storeAutomationGrant(
+    env,
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    start,
+  );
+  await store.put("automation:config", { enabled: true, project: "project" });
+  let reads = 0;
+  const collect = async () => {
+    reads++;
+    return { candidates: [], notice: [] };
+  };
+  const run = (at, force = false) =>
+    runTaskAutomation(env, store, {
+      now: Date.parse(at),
+      force,
+      send,
+      collect,
+    });
+  await run("2026-12-03T03:00:50Z");
+  await run("2026-12-03T03:00:51Z");
+  assert.equal(reads, 1, "Cronの同時間帯の重複は実行しない");
+  await run("2026-12-03T03:33:00Z", true);
+  await run("2026-12-03T03:33:10Z", true);
+  assert.equal(reads, 2, "手動の二重操作は1分抑制する");
+  await run("2026-12-03T04:00:42Z");
+  assert.equal(reads, 3, "前Cronから60分未満でも次の時間帯を実行する");
+  assert.equal(
+    (await store.get("automation:run")).lastScheduledAttempt,
+    Date.parse("2026-12-03T04:00:42Z"),
+  );
+  const failed = await runTaskAutomation(env, store, {
+    now: Date.parse("2026-12-03T05:00:42Z"),
+    send,
+    collect: async () => {
+      throw Error("fixture failure");
+    },
+  });
+  assert.ok(failed.error);
+  assert.equal(failed.lastScheduledAttempt, Date.parse("2026-12-03T05:00:42Z"));
+  assert.equal(
+    failed.lastScheduledSuccess,
+    Date.parse("2026-12-03T04:00:42Z"),
+    "失敗を成功時刻へ書き込まない",
+  );
+  await run("2026-12-03T05:33:00Z", true);
+  assert.equal(
+    (await store.get("automation:run")).lastScheduledSuccess,
+    failed.lastScheduledSuccess,
+    "手動復旧をCron成功と扱わない",
+  );
+});
+
 test("新規候補が多くても一覧外の結果不明記録を毎回照合する", async () => {
   const store = storage(),
     api = remote();

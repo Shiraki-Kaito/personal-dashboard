@@ -172,13 +172,21 @@ export async function runTaskAutomation(
   const last = await storage.get("automation:run");
   if (force && last?.lastAttempt && now - last.lastAttempt < 60_000)
     return last;
-  if (!force && last?.lastAttempt && now - last.lastAttempt < intervalMs)
+  // 手動実行と定期実行を分ける。Cronの秒単位の揺れで次の時間帯を飛ばさない。
+  if (
+    !force &&
+    last?.lastScheduledAttempt &&
+    Math.floor(now / intervalMs) <=
+      Math.floor(last.lastScheduledAttempt / intervalMs)
+  )
     return;
   const run = {
     configRevision: config.revision,
     nextScanAt: null,
     continuationBatches: 0,
     lastAttempt: now,
+    lastScheduledAttempt: force ? last?.lastScheduledAttempt || null : now,
+    lastScheduledSuccess: last?.lastScheduledSuccess || null,
     lastSuccess: last?.lastSuccess || null,
     candidates: [],
     notice: [],
@@ -305,6 +313,7 @@ export async function runTaskAutomation(
         );
     }
     run.lastSuccess = now;
+    if (!force) run.lastScheduledSuccess = now;
   } catch (error) {
     run.nextScanAt = null;
     run.error =

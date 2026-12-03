@@ -165,6 +165,19 @@ function render(result) {
       ),
     );
   el("automationResults").replaceChildren(
+    ...(run?.lastScheduledAttempt
+      ? [
+          text(
+            "p",
+            "毎時処理：最終試行 " +
+              new Date(run.lastScheduledAttempt).toLocaleString("ja-JP") +
+              " ／ 最終処理成功 " +
+              (run.lastScheduledSuccess
+                ? new Date(run.lastScheduledSuccess).toLocaleString("ja-JP")
+                : "未確認"),
+          ),
+        ]
+      : []),
     ...(run?.nextScanAt
       ? [
           text(
