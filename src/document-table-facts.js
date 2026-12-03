@@ -88,7 +88,9 @@ export function documentTableFacts(document, source, reporter, helpers) {
       );
       return indexes.length === 1 ? indexes[0] : indexes.length ? -2 : -1;
     };
-    const title = find(/^(タスク|作業|作業内容|内容|取り組み)$/),
+    const title = find(
+        /^(タスク|作業|作業内容|対応事項|対応内容|内容|取り組み)$/,
+      ),
       owner = find(/^(担当|担当者|責任者|氏名|名前)$/),
       state = find(/^(状態|ステータス|進捗)$/);
     const date = find(/^(記録日|報告日|確認日|議事録日|日付)$/),
@@ -120,6 +122,34 @@ export function documentTableFacts(document, source, reporter, helpers) {
       return;
     }
     const matrix = title < 0 && owner >= 0 && (done >= 0 || next >= 0);
+    // 状態のない対応事項一覧は作業を特定できても未完了とは断定できない。
+    // 列の役割が明確な場合だけ作業単位の確認事項とし、事実は生成しない。
+    if (
+      title >= 0 &&
+      owner >= 0 &&
+      state === -1 &&
+      done === -1 &&
+      next === -1 &&
+      new Set(headers).size === headers.length &&
+      headers.every(
+        (value, i) =>
+          [title, owner, date, doneDate, due].includes(i) ||
+          /^(No\.?|番号)$/i.test(value),
+      )
+    ) {
+      for (const row of values.slice(1)) {
+        if (!row.some(Boolean)) continue;
+        const subject = row[title].trim();
+        issue(
+          subject && !subject.includes("\n")
+            ? "状態欄がないため完了・未完了を確定できません"
+            : "状態のない表で作業名を一意に確定できません",
+          subject && !subject.includes("\n") ? subject : null,
+          heading,
+        );
+      }
+      return;
+    }
     if (
       (!matrix && (title < 0 || state < 0)) ||
       owner < 0 ||

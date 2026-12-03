@@ -51,6 +51,51 @@ const parse = (rows) => ({
   ...documentFacts(doc(rows), source, ["本人"]),
   status: "read",
 });
+
+test("状態のない対応事項は同じ作業だけを保留し、未完了と推測しない", async () => {
+  const uncertain = parse([
+    ["No.", "対応事項", "担当"],
+    ["1", "原稿を作る", "本人"],
+  ]);
+  assert.equal(uncertain.facts.length, 0);
+  assert.equal(uncertain.checks[0].scope, "task");
+  assert.equal(uncertain.checks[0].taskKey, "原稿を作る");
+  const known = parse([
+    header,
+    ["原稿を作る", "本人", "TODO", "2026-12-02", ""],
+    ["画像を作る", "本人", "TODO", "2026-12-02", ""],
+  ]);
+  const candidates = await driveTaskCandidates([uncertain, known], now);
+  assert.equal(
+    candidates.find((item) => item.title === "原稿を作る").ready,
+    false,
+  );
+  assert.equal(
+    candidates.find((item) => item.title === "画像を作る").ready,
+    true,
+  );
+});
+
+test("状態なしでも作業名が不明・複数行・未知の列なら資料単位で停止する", () => {
+  for (const rows of [
+    [
+      ["担当", "対応内容"],
+      ["本人", ""],
+    ],
+    [
+      ["担当", "対応内容"],
+      ["本人", "原稿\n画像"],
+    ],
+    [
+      ["担当", "対応内容", "区分不明"],
+      ["本人", "原稿", "別作業"],
+    ],
+  ]) {
+    const result = parse(rows);
+    assert.equal(result.facts.length, 0);
+    assert.ok(result.checks.some((item) => item.scope !== "task"));
+  }
+});
 test("Docs表は行単位で担当・作業・日付を対応付け、別行の不備で安全な行を止めない", async () => {
   const parsed = parse([
     header,
