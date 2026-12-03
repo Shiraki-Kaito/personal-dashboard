@@ -250,6 +250,9 @@ test("元文書へGETだけを行い、選択元・保存版・追加認可を�
     const fields=new URL(url).searchParams.get("fields");
     assert.ok(fields.includes("dateElementProperties(timestamp,displayText)"));
     assert.ok(fields.includes("bullet(nestingLevel)"));
+    assert.ok(fields.includes("person(personProperties(name))"));
+    assert.ok(fields.includes("tableCellStyle(rowSpan,columnSpan),content(startIndex,paragraph("));
+    assert.ok(fields.includes("childTabs(tabProperties(tabId,title),documentTab(body(content("));
     assert.notEqual(fields,"documentId,title,revisionId,tabs");
     return Response.json(document());
   };

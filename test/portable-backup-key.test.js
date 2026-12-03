@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { sealScheduledBackup } from "../src/scheduled-backup.js";
@@ -73,5 +74,34 @@ test("端末に依存しない鍵控えは暗号化され、実バックアッ�
     assert.equal(path.dirname(directory), path.resolve(tmpdir()));
     assert.ok(path.basename(directory).startsWith("dashboard-portable-key-"));
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("日本語パスフレーズがパイプのバイト境界で分割されても元の値で復号できる", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "dashboard-portable-key-"));
+  try {
+    const key = btoa("s".repeat(32));
+    const passphrase = "分割入力の日本語パスフレーズ試験-123456";
+    const output = path.join(directory, "key.json");
+    const backup = path.join(directory, "backup.json");
+    await writeFile(backup, await sealScheduledBackup({version:3,ownerId:"fixture",scope:{},tasks:[],automation:{config:null,records:[]}}, key));
+    const child = spawn(process.execPath, ["scripts/portable-backup-key.mjs", "export", output], {stdio:["pipe","pipe","pipe"]});
+    let diagnostics = "";
+    child.stdout.on("data", chunk => diagnostics += chunk.toString());
+    child.stderr.on("data", chunk => diagnostics += chunk.toString());
+    const exited = once(child, "close");
+    const input = Buffer.from("\uFEFF" + JSON.stringify({key,passphrase}));
+    const boundary = input.indexOf(Buffer.from("分")) + 1;
+    child.stdin.write(input.subarray(0,boundary));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    child.stdin.end(input.subarray(boundary));
+    assert.equal((await exited)[0], 0, diagnostics);
+    const verified = spawnSync(process.execPath,["scripts/portable-backup-key.mjs","verify",output,backup],{input:JSON.stringify({passphrase}),encoding:"utf8",timeout:30000});
+    assert.equal(verified.status,0,verified.stderr);
+    for (const secret of [key,passphrase]) assert.equal(diagnostics.includes(secret),false);
+  } finally {
+    assert.equal(path.dirname(directory),path.resolve(tmpdir()));
+    assert.ok(path.basename(directory).startsWith("dashboard-portable-key-"));
+    await rm(directory,{recursive:true,force:true});
   }
 });

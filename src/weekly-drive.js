@@ -9,8 +9,15 @@ import { isPersonalWork } from "./drive-review.js";
 import { weeklyEvidence, composeWeeklyReports } from "./weekly-report.js";
 const key = "drive:weeklySettings";
 const maximumDocumentBytes = 2 * 1024 * 1024;
-// 本文・日付チップ・リスト階層だけを取得し、画像や全書式の大きな応答を避ける。
-export const documentFields = "documentId,title,revisionId,tabs(tabProperties(tabId,title),documentTab(body(content(startIndex,paragraph(elements(textRun(content),dateElement(dateElementProperties(timestamp,displayText))),bullet(nestingLevel),paragraphStyle(namedStyleType)),table(tableRows(tableCells(tableCellStyle(rowSpan,columnSpan),content)))))),childTabs)";
+// 表セルや子タブにも同じ本文の選択を適用し、画像・書式の肥大化を防ぐ。
+// 入れ子の表は安全判定で拒否するが、その存在を省略しない。
+const paragraphFields = "paragraph(elements(textRun(content),person(personProperties(name)),dateElement(dateElementProperties(timestamp,displayText))),bullet(nestingLevel),paragraphStyle(namedStyleType))";
+const cellContentFields = `content(startIndex,${paragraphFields},table)`;
+const contentFields = `content(startIndex,${paragraphFields},table(tableRows(tableCells(tableCellStyle(rowSpan,columnSpan),${cellContentFields}))))`;
+const tabFields = `tabProperties(tabId,title),documentTab(body(${contentFields}))`;
+// 深い階層も切り捨てず取得する。上限超過時は従来どおり部分成功にしない。
+const childTabFields = `childTabs(${tabFields},childTabs(${tabFields},childTabs))`;
+export const documentFields = `documentId,title,revisionId,tabs(${tabFields},${childTabFields})`;
 const readRetryDelayMs = 1000;
 export async function readDocument(url, token, send) {
   for (let attempt = 0; attempt < 2; attempt++) {

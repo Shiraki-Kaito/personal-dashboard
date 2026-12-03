@@ -56,8 +56,11 @@ try {
     input += chunk;
     if (input.length > 8192) throw Error();
   }
-  const values = JSON.parse(input);
+  stage = "parse-input";
+  // Windowsのパイプ実装が先頭に付けるUTF-8 BOMだけを許容する。
+  const values = JSON.parse(input.replace(/^\uFEFF/, ""));
   input = "";
+  stage = "validate-input";
   if (action === "export") {
     if (
       backupFile ||
