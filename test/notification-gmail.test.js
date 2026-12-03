@@ -231,3 +231,42 @@ test("試験通知は過去の本通知を送信せず、通常の送信も毎�
     "pending",
   );
 });
+
+test("期限直前だけ通知トークンを更新し、保存後は新トークンを再利用する", async () => {
+  for (const rotate of [false, true]) {
+    const store = storage(), api = remote();
+    await connect(store, api.send);
+    const original = await store.get("security:gmailCredential");
+    const now = original.expires - 60000;
+    let refreshes = 0, identities = 0, sends = 0;
+    const send = async (url, options) => {
+      if (String(url).includes("/token")) {
+        refreshes++;
+        const body = new URLSearchParams(options.body);
+        assert.equal(body.get("grant_type"), "refresh_token");
+        assert.equal(body.get("refresh_token"), original.refresh);
+        return Response.json({access_token:"fixture-renewed",expires_in:3600,...(rotate ? {refresh_token:"fixture-rotated"} : {})});
+      }
+      if (String(url).endsWith("/userinfo")) {
+        identities++;
+        assert.equal(options.headers.Authorization, "Bearer fixture-renewed");
+        return Response.json({email,verified_email:true});
+      }
+      assert.match(String(url), /\/messages\/send$/);
+      sends++;
+      assert.equal(options.headers.Authorization, "Bearer fixture-renewed");
+      return Response.json({id:"fixture-renewed-message"});
+    };
+    const message = {to:email,subject:"fixture",text:"fixture"};
+    await sendGmailNotification(env,store,message,now-1,api.send);
+    assert.equal((await store.get("security:gmailCredential")).lastRefresh, undefined);
+    await sendGmailNotification(env,store,message,now,send);
+    const saved = await store.get("security:gmailCredential");
+    assert.equal(saved.refresh,rotate ? "fixture-rotated" : original.refresh);
+    assert.equal(saved.expires,now+3600000);
+    assert.equal(saved.invalid,false);
+    assert.equal((await gmailNotificationStatus(env,store)).lastRefresh,now);
+    await sendGmailNotification(env,store,message,now+1,send);
+    assert.deepEqual({refreshes,identities,sends},{refreshes:1,identities:1,sends:2});
+  }
+});
