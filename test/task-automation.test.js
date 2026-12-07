@@ -268,6 +268,104 @@ test("ページネーションと件数を照合し、応答欠落や総数変�
   );
 });
 const now = Date.parse("2026-11-30T03:00:00Z");
+test("Driveの行位置・取得順の変化は判断を変えず、担当・期限・状態の変更は検知する", async () => {
+  const fact = {
+    taskKey: "fixture",
+    text: "架空資料を確認",
+    kind: "next",
+    personal: true,
+    owner: "本人",
+    date: "2026-11-29",
+    path: "担当 / Next Actions",
+    due: null,
+    index: 12,
+  };
+  const sources = ["b", "a"].map((id) => ({
+    id,
+    status: "read",
+    facts: [{ ...fact }],
+  }));
+  const before = (await driveTaskCandidates(sources, now))[0];
+  const moved = structuredClone(sources).reverse();
+  moved.forEach((source) => {
+    source.facts[0].index = 900;
+  });
+  const after = (await driveTaskCandidates(moved, now))[0];
+  assert.equal(after.sourceVersion, before.sourceVersion);
+  assert.equal(after.sourceUrl, before.sourceUrl);
+  for (const change of [
+    { owner: "別の担当" },
+    { due: "2026-12-01" },
+    { kind: "done" },
+  ]) {
+    const changed = structuredClone(moved);
+    Object.assign(changed[1].facts[0], change);
+    const result = (await driveTaskCandidates(changed, now))[0];
+    assert.ok(!result || result.sourceVersion !== before.sourceVersion);
+  }
+});
+
+test("実行履歴はCronの失敗・次回再照合を区別し、本文を保存せず最大48件を保持する", async () => {
+  const store = storage(),
+    api = remote();
+  const env = {
+    PROJECT_CONFIG: JSON.stringify({
+      projects: [{ project: "project", mode: "production" }],
+    }),
+  };
+  const send = async () => Response.json({ node_id: ownerId });
+  await storeAutomationGrant(
+    env,
+    store,
+    {
+      access_token: "fixture",
+      refresh_token: "fixture",
+      scope: "project",
+      expires_in: 28800,
+      refresh_token_expires_in: 15897600,
+    },
+    send,
+    now,
+  );
+  await store.put("automation:config", { enabled: true, project: "project" });
+  await store.put(
+    "automation:history",
+    Array.from({ length: 48 }, () => ({ at: now - 1 })),
+  );
+  const collect = async () => ({
+    candidates: [{ ...candidate, ready: true }],
+    notice: [],
+  });
+  let failAfterCreate = true;
+  const request = async (query, variables) => {
+    const response = await api.request(query, variables);
+    if (query.startsWith("mutation") && failAfterCreate) {
+      api.failRead = true;
+      throw Error("response lost");
+    }
+    return response;
+  };
+  await runTaskAutomation(env, store, { now, send, collect, request });
+  let history = await store.get("automation:history");
+  assert.equal(history.length, 48);
+  assert.equal(history.at(-1).failed, true);
+  assert.equal(history.at(-1).scheduled, true);
+  assert.equal(history.at(-1).registrationsAttempted, 1);
+  failAfterCreate = false;
+  api.failRead = false;
+  await runTaskAutomation(env, store, {
+    now: now + 3600000,
+    send,
+    collect,
+    request,
+  });
+  history = await store.get("automation:history");
+  assert.equal(history.at(-1).retriesAttempted, 1);
+  assert.equal(history.at(-1).retriesResolved, 1);
+  assert.equal(history.at(-1).registrationsAttempted, 0);
+  assert.equal(api.writes, 1);
+  assert.equal(JSON.stringify(history).includes(candidate.evidence), false);
+});
 test("継続調査は再起動後も進み、候補が登録可能でもGitHubへ書き込まない", async () => {
   const store = storage();
   const send = async (url, options) => {
