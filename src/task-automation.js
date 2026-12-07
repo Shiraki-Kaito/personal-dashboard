@@ -151,6 +151,18 @@ export async function automationView(env, storage, request = null) {
     );
   return {
     connection: await connectionView(storage),
+    history: (await storage.get("automation:history")) || [],
+    savedReviews: [
+      ...(
+        await storage.list({
+          prefix: "automation:review:" + config?.project + ":",
+          limit: maximumRecords + 1,
+        })
+      ).values(),
+    ].reduce((counts, review) => {
+      counts[review.decision] = (counts[review.decision] || 0) + 1;
+      return counts;
+    }, {}),
     reviewOptions,
     reviewOptionsError,
     config: config || {
@@ -281,6 +293,15 @@ export async function runTaskAutomation(
     nextCandidateOffset: last?.nextCandidateOffset || 0,
   };
   await storage.put("automation:run", run);
+  const stats = {
+    at: now,
+    scheduled: !force,
+    registrationsAttempted: 0,
+    retriesAttempted: 0,
+    retriesResolved: 0,
+    fieldsAttempted: 0,
+    fieldsCompleted: 0,
+  };
   try {
     const token = await automationToken(env, storage, now, send);
     const configProject = projectsFrom(env.PROJECT_CONFIG).find(
@@ -367,6 +388,8 @@ export async function runTaskAutomation(
           run.candidates.push({ ...candidate, phase, itemId });
           continue;
         }
+        if (existing) stats.retriesAttempted++;
+        else stats.registrationsAttempted++;
         const registered = await registerCandidate(
           storage,
           config.project,
@@ -375,6 +398,7 @@ export async function runTaskAutomation(
           now,
         );
         phase = registered.phase;
+        if (existing && phase === "confirmed") stats.retriesResolved++;
         itemId = registered.itemId || null;
         processed++;
       } else if (candidate.ready) phase = "queued";
@@ -399,6 +423,8 @@ export async function runTaskAutomation(
               )
             : { complete: false, reason: "次回の状態・期限照合を待っています" };
         fieldAttempts++;
+        if (fieldAttempts <= maximumRegistrations) stats.fieldsAttempted++;
+        if (fields.complete) stats.fieldsCompleted++;
         attemptedFields.add(candidate.id);
         if (!fields.complete) {
           phase = "fields-pending";
@@ -442,6 +468,8 @@ export async function runTaskAutomation(
         api,
       );
       fieldAttempts++;
+      stats.fieldsAttempted++;
+      if (outcome.complete) stats.fieldsCompleted++;
       if (!run.candidates.some((item) => item.id === job.candidate.id))
         run.candidates.push({
           ...job.candidate,
@@ -457,6 +485,7 @@ export async function runTaskAutomation(
     // 元メールが一覧外でも結果不明の作成を照合できるよう残す。
     for (const record of orphanRecords) {
       if (processed >= maximumRegistrations) break;
+      stats.retriesAttempted++;
       const registered = await registerCandidate(
         storage,
         config.project,
@@ -465,6 +494,7 @@ export async function runTaskAutomation(
         now,
       );
       processed++;
+      if (registered.phase === "confirmed") stats.retriesResolved++;
       run.candidates.push({
         id: record.candidateId,
         title: record.title,
@@ -492,5 +522,20 @@ export async function runTaskAutomation(
         : "取得またはGitHub反映の照合に失敗しました。次回は登録済みか確認してから進めます";
   }
   await storage.put("automation:run", run);
+  const history = (await storage.get("automation:history")) || [];
+  await storage.put(
+    "automation:history",
+    [
+      ...history,
+      {
+        ...stats,
+        failed: !!run.error,
+        phases: run.candidates.reduce((counts, item) => {
+          counts[item.phase] = (counts[item.phase] || 0) + 1;
+          return counts;
+        }, {}),
+      },
+    ].slice(-48),
+  );
   return run;
 }

@@ -9,6 +9,16 @@ import { candidateDigest } from "./task-registration.js";
 const dayMs = 86_400_000;
 const recentMs = 7 * dayMs;
 const today = (now) => new Date(now + 9 * 3_600_000).toISOString().slice(0, 10);
+// 行番号は段落挿入でも変わるため、判断対象の内容とは分離する。
+function factIdentity(source, fact) {
+  return JSON.stringify([
+    source.id,
+    Object.keys(fact)
+      .filter((key) => key !== "index")
+      .sort()
+      .map((key) => [key, fact[key]]),
+  ]);
+}
 
 export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
   const result = [];
@@ -100,8 +110,13 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
     }
   const result = [];
   for (const [key, entries] of groups) {
-    entries.sort((a, b) =>
-      (b.fact.date || "").localeCompare(a.fact.date || ""),
+    entries.sort(
+      (a, b) =>
+        (b.fact.date || "").localeCompare(a.fact.date || "") ||
+        Number(b.fact.kind === "next" && b.fact.personal) - Number(a.fact.kind === "next" && a.fact.personal) ||
+        factIdentity(a.source, a.fact).localeCompare(
+          factIdentity(b.source, b.fact),
+        ),
     );
     const { source, fact } = entries[0];
     if (fact.kind !== "next" || !fact.personal) continue;
@@ -132,7 +147,9 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
       id: await candidateDigest("drive:" + key),
       kind: "drive",
       sourceVersion: await candidateDigest(
-        JSON.stringify(entries.map((item) => [item.source.id, item.fact])),
+        JSON.stringify(
+          entries.map((item) => factIdentity(item.source, item.fact)).sort(),
+        ),
       ),
       sourceName: source.name || "Drive資料",
       observedDate: fact.date || null,

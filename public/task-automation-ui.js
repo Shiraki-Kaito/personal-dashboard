@@ -295,6 +295,11 @@ function render(result) {
       ),
     );
   el("automationResults").replaceChildren(
+    text(
+      "p",
+      `保存済み判断：登録確認 ${view.savedReviews?.accept || 0}件・対応不要 ${view.savedReviews?.ignore || 0}件（今回の一覧外も含む）`,
+    ),
+    ...executionHistory(view.history || []),
     ...(run?.lastScheduledAttempt
       ? [
           text(
@@ -334,6 +339,36 @@ function render(result) {
       : []),
     ...candidateGroups(run?.candidates || [], config),
   );
+}
+function executionHistory(history) {
+  const details = document.createElement("details");
+  details.append(text("summary", `実行履歴 ${history.length}件（最大48件）`));
+  details.append(
+    text(
+      "p",
+      "処理終了は全件登録完了を意味しません。確認待ち・結果不明は候補一覧で確認してください。新規試行には、同名検出で作成を止めたものも含みます。",
+    ),
+  );
+  if (!history.length)
+    details.append(
+      text(
+        "p",
+        "履歴記録開始後の実行はまだありません。以前の実行結果は推測で補いません。",
+      ),
+    );
+  for (const run of [...history].reverse()) {
+    details.append(
+      text(
+        "p",
+        `${new Date(run.at).toLocaleString("ja-JP")} · ${run.scheduled ? "実Cron" : "手動"} · ${run.failed ? "取得・処理失敗" : "処理終了"} · 新規登録試行 ${run.registrationsAttempted} · 登録再照合 ${run.retriesAttempted}（解決 ${run.retriesResolved}） · 状態・期限照合 ${run.fieldsAttempted}（完了 ${run.fieldsCompleted}） · ${Object.entries(
+          run.phases,
+        )
+          .map(([phase, count]) => (phases[phase] || phase) + " " + count)
+          .join("、")}`,
+      ),
+    );
+  }
+  return [details];
 }
 function candidateGroups(items, config) {
   const active = [],
