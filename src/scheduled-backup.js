@@ -13,6 +13,9 @@ const intervalMs = 6 * 60 * 60_000;
 const cronSlotMs = 60 * 60_000;
 const retryMs = 60 * 60_000;
 const maximumObjects = 120;
+const dayMs = 86400000;
+const retentionKey = "security:backup-retention";
+const retentionEnabled = env => env.BACKUP_RETENTION_MODE==="trash-cron-v1";
 // 通常の6時間間隔で約6日分の余裕。手動保存もあるため日数保証には使わない。
 const capacityWarningObjects = 96;
 const maximumBytes = 12 * 1024 * 1024;
@@ -116,6 +119,8 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
       state.lastSuccess > now,
     intervalHours: 6,
     maximumObjects,
+    retentionEnabled:retentionEnabled(env),
+    retention:await storage.get(retentionKey) || null,
     capacity: state?.capacity ?? null,
   };
 }
@@ -205,7 +210,7 @@ export async function runScheduledBackup(
       };
       await storage.put(stateKey, state);
       try {
-        await bucket.put(state.pending.key, ciphertext);
+        await bucket.put(state.pending.key, ciphertext, state.pending.trigger);
       } catch {
         /* 応答喪失でも同じキーを読み戻して判定する。 */
       }
@@ -272,7 +277,16 @@ export async function downloadSavedBackup(
   return text;
 }
 
-// 日本時間で直近7日を全件、以降は日ごとの最新と照合済み世代を保護。
+// 日本時間の年月日と月曜始まりの週で集計。境界で保持週が切り替わる。
+function retentionGroup(created,now){
+  const age=now-created;
+  const local=created+9*3600000;
+  const date=new Date(local).toISOString();
+  if(age<=7*dayMs)return null;
+  if(age<=30*dayMs)return "day:"+date.slice(0,10);
+  if(age<=90*dayMs)return "week:"+Math.floor((local+3*dayMs)/(7*dayMs));
+  return "month:"+date.slice(0,7);
+}
 export function generationPlan(list, state, now) {
   if (list.truncated || state?.pending || !state?.lastObject?.key)
     throw new InputError("一覧または直近の保存照合が未完了です");
@@ -282,10 +296,10 @@ export function generationPlan(list, state, now) {
     throw new InputError("直近の照合済みファイルが見つかりません");
   const days = new Set();
   const rows = valid.sort((a,b) => b.created-a.created).map(f => {
-    const day = new Date(f.created + 9*3600000).toISOString().slice(0,10);
-    const keep = f.key === state.lastObject.key || now-f.created <= 7*86400000 || !days.has(day);
+    const day = retentionGroup(f.created,now);
+    const keep = f.key === state.lastObject.key || day===null || !days.has(day);
     days.add(day);
-    return {created:f.created,bytes:f.bytes,keep,url:"https://drive.google.com/open?id="+encodeURIComponent(f.key)};
+    return {created:f.created,bytes:f.bytes,keep,automatic:!keep && f.trigger==="cron" && !f.protected,url:"https://drive.google.com/open?id="+encodeURIComponent(f.key)};
   });
   return {rows,other:list.objects.length-rows.length,remaining:Math.max(0,maximumObjects-list.objects.length)};
 }
@@ -294,4 +308,33 @@ export async function backupGenerations(env,storage) {
   const state = await storage.get(stateKey);
   if (state?.lastObject?.scope !== bucket.scope) throw new InputError("保存先の照合が必要です");
   return generationPlan(await bucket.list(),state,Date.now());
+}
+
+
+// 破壊的操作は承認後の専用設定に限定。毎回1件だけ処理し、応答喪失は再送しない。
+export async function retainBackups(env,storage,now=Date.now(),destination=createBackupDriveDestination){
+  if(!retentionEnabled(env) || env.SECURITY_LOCKDOWN==="true" || env.AUTOMATIC_BACKUP_ENABLED!=="true")return;
+  const state=await storage.get(stateKey);
+  const last=await storage.get(retentionKey);
+  if(last?.pending || !state?.lastObject || state.pending || state.error || state.lastObject.trigger!=="cron" ||
+    !Number.isFinite(state.lastSuccess) || now<state.lastSuccess || now-state.lastSuccess>intervalMs ||
+    last?.checkedAt>now-intervalMs)return;
+  const bucket=await destination(env,storage);
+  if(state.lastObject.scope!==bucket.scope)throw new InputError("保存先が変わりました");
+  const list=await bucket.list();
+  const plan=generationPlan(list,state,now);
+  const target=plan.rows.filter(row=>row.automatic).at(-1);
+  if(!target)return;
+  const latest=await downloadSavedBackup(env,storage,async()=>bucket);
+  const copy=await openScheduledBackup(latest,env.BACKUP_ENCRYPTION_KEY);
+  if(copy.version!==4 || !copy.documents)throw new InputError("新しい世代の復号・形式を確認できません");
+  const id=new URL(target.url).searchParams.get("id");
+  if(id===state.lastObject.key)throw new InputError("最終照合分は保護されています");
+  const row=list.objects.find(item=>item.key===id);
+  const old=await bucket.get(id);
+  if(!row || old.size!==row.bytes)throw new InputError("対象世代に変更があります");
+  await openScheduledBackup(await old.text(),env.BACKUP_ENCRYPTION_KEY);
+  await storage.put(retentionKey,{checkedAt:now,pending:true});
+  await bucket.trash(row);
+  await storage.put(retentionKey,{checkedAt:now,pending:false,movedAt:now});
 }

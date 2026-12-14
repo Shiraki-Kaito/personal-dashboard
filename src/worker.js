@@ -13,8 +13,8 @@ import { backupGenerations, saveBackupNow, downloadSavedBackup } from './schedul
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
-import { observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
-import {automationView,saveAutomation,saveAutomationReview,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
+import { acknowledgeAlert, recordRecovery, observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
+import {automationView,saveAutomation,saveSourceChoice, saveAutomationReview,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
 import { searchNotes } from "./notes-search.js";
 import { noteDrafts } from "./note-drafts.js";
 import { noteTaskLinksView, changeNoteTaskLink } from "./note-task-links.js";
@@ -130,7 +130,8 @@ export class Dashboard extends DurableObject {
   }
   runScheduled() {
     if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
-    return this.serialize(() => trackCron(this.ctx.storage, async () => {
+    return this.serialize(async () => {
+      await trackCron(this.ctx.storage, async () => {
       try {
         await pruneSecurityState(this.ctx.storage);
         await queueMailSync(this.ctx.storage);
@@ -154,7 +155,10 @@ export class Dashboard extends DurableObject {
         }
         finally { await scheduleAlarm(this.ctx.storage); }
       }
-    }));
+      });
+      await recordRecovery(this.ctx.storage,"cronStopped");
+      await scheduleAlarm(this.ctx.storage);
+    });
   }
   alarm() {
     if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
@@ -397,6 +401,10 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if(action==='security' && request.method==='POST') {
+        if(input.action==="acknowledge"){
+          await acknowledgeAlert(storage,input.id);
+          return Response.json({acknowledged:true});
+        }
         if(input.action==='generations')return Response.json(await backupGenerations(this.env,storage));
         if(input.action==='saveBackupNow'){return Response.json({backup:await saveBackupNow(this.env,storage)});}
         if(input.action==='downloadBackup'){return new Response(await downloadSavedBackup(this.env,storage),{headers:{'Content-Type':'application/json','Content-Disposition':'attachment; filename="personal-dashboard-scheduled-backup.json"'}});}
@@ -421,7 +429,12 @@ export class Dashboard extends DurableObject {
           }
           else if(input.action==='disconnect') {await stopAutomation(storage);await disconnectAutomation(storage);}
           else if(input.action==='configure')await saveAutomation(this.env,storage,input,transport(session.token));
-          else if(input.action==='review')await saveAutomationReview(this.env,storage,input,transport(session.token));
+          else if(input.action==="change")await saveSourceChoice(storage,input);
+          else if(input.action==='review'){
+            const useLife = input.decision==="link" && (await storage.get('life:config'))?.issuePrimary;
+            const token = useLife ? await registrationToken(this.env,storage) : session.token;
+            await saveAutomationReview(this.env,storage,input,transport(token));
+          }
           else if(input.action==='stop')await stopAutomation(storage);
           else if(input.action==='run')await runTaskAutomation(this.env,storage,{force:true});
           else throw new InputError('自動登録の操作が不正です');

@@ -248,3 +248,14 @@ input:not([type="checkbox"]):not([type="radio"]),select,textarea { font-size:16p
 .recovery-guide summary { font-weight:650; color:#205f52; }
 .recovery-guide ol { padding-inline-start:1.4em; line-height:1.7; }
 .recovery-guide li + li { margin-top:10px; }
+
+.plan-section { margin-block:8px; padding:10px 14px; background:#f2f7f6; border-radius:10px; }
+.plan-section[data-kind="urgent"] { background:#fff1e9; }
+.plan-section[data-kind="events"] { background:#f3f1fc; }
+.plan-section summary { font-weight:650; }
+.plan-line { display:flex; justify-content:space-between; gap:6px 16px; flex-wrap:wrap; width:100%; min-height:44px; padding:10px 0; border:0; border-top:1px solid #15232d17; background:none; text-align:left; font:inherit; color:inherit; overflow-wrap:anywhere; }
+.plan-line small { color:#46586b; }
+#taskInbox { margin:12px 20px; }
+#taskInbox article { background:white; padding:14px; margin-block:10px; border-radius:10px; overflow-wrap:anywhere; }
+#taskInbox button, #securityMonitoring button { margin:4px; padding:8px 12px; min-height:42px; border:1px solid var(--border); color:#174f46; background:white; border-radius:9px; }
+#taskInbox input,#taskInbox select { max-width:100%; }

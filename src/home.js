@@ -198,6 +198,13 @@ export async function homeView(
                 ? "設定待ち"
                 : "保存済みの一覧を表示中")),
     });
+  for(const project of projects){
+    const board=await storage.get("task-board:"+project.project);
+    const byId=new Map((board?.records || []).map(record=>[record.id,record]));
+    for(const task of tasks){
+      if(task.projectId===project.project && byId.has(task.id))task.plan=byId.get(task.id);
+    }
+  }
   return {
     generatedAt: new Date(now).toISOString(),
     today: todayInJapan(now),

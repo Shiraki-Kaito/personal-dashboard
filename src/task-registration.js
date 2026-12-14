@@ -180,14 +180,13 @@ export async function registerCandidate(
     await storage.put(key, record);
     return record;
   }
-  // 同名を既存案件と断定しないが、二重作成しないよう確認待ちにする。
-  if (
-    inventory.some(
-      (item) =>
-        possibleDuplicate(item.content, candidate),
-    )
-  )
-    return { phase: "duplicate-review" };
+  // 別件としての明示確認後も同名や元ID一致は再作成しない。
+  const duplicates=inventory.filter(item=>possibleDuplicate(item.content,candidate) &&
+    !(candidate.separate && candidate.humanConfirmed && candidate.kind==="mail" &&
+      item.content?.title && comparableTitle(item.content.title)!==comparableTitle(candidate.title)));
+  if(duplicates.length) return {phase:"duplicate-review",
+    duplicates:duplicates.filter(item=>!item.isArchived && item.content?.title)
+      .slice(0,5).map(item=>({id:item.id,title:item.content.title.slice(0,180)}))};
   const operationId = crypto.randomUUID();
   record = {
     operationId,

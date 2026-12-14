@@ -4,6 +4,8 @@ const el = (id) => document.getElementById(id);
 let view = null,
   busy = false;
 const phases = {
+  held:"保留中", linked:"既存タスクに関連付け済み", kept:"変更を見送り",
+  "apply-pending":"次回調査で再照合", "due-updated":"期限反映済み",
   excluded: "対応不要・登録対象外",
   approved: "本人確認済み・登録待ち",
   "fields-pending": "状態・期限の反映確認待ち",
@@ -251,7 +253,7 @@ function reviewControls(item, config) {
     document.createElement("input"),
   );
   checked.type = "checkbox";
-  const perform = async (decision) => {
+  const perform = async (decision, linkedItem=null) => {
     if (busy) return;
     if (
       decision === "accept" &&
@@ -262,14 +264,14 @@ function reviewControls(item, config) {
       return;
     }
     const message =
-      decision === "accept"
+      decision === "hold" ? "元情報が変わるまで自動登録を保留します。" : decision === "link" ? "選択した既存タスクに関連付け、新規登録を止めます。GitHubの内容は変更しません。" : decision === "accept"
         ? `「${title.value}」を本人確認済みとして保存します。状態：${status.selectedOptions[0].textContent}、期限：${due.value || "なし"}。自動登録が有効なら次回処理で非公開GitHub Projectへ登録します。`
         : decision === "ignore"
           ? "この候補を対応不要として保存し、同じ内容の自動登録を止めます。元メール・Drive資料は変更しません。"
           : "保存した判断を解除し、元情報からの判定に戻します。";
     if (!(await confirmAction(message, "判断を保存"))) return;
     await update({
-      action: "review",
+      action: "review", linkedItem, separate: decision==="accept" && item.kind!=="kit" && item.phase==="duplicate-review",
       id: item.id,
       version: item.version,
       reviewRevision: item.reviewRevision,
@@ -287,7 +289,17 @@ function reviewControls(item, config) {
   const ignore = text("button", "対応不要として保存");
   ignore.type = "button";
   ignore.onclick = () => perform("ignore");
-  panel.append(accept, ignore);
+  const hold=text("button","保留");
+  hold.type="button";hold.onclick=()=>perform("hold");
+  if(item.phase==="duplicate-review" && item.kind!=="kit"){
+    accept.textContent="名前を変えて別件として保存";
+    for(const match of item.duplicates || []){
+      const link=text("button","既存にまとめる · "+match.title);
+      link.type="button";link.onclick=()=>perform("link",match.id);
+      panel.append(link);
+    }
+  }
+  panel.append(accept,hold,ignore);
   if (view.reviewOptionsError) panel.append(text("p", view.reviewOptionsError));
   if (item.reviewRevision) {
     const reset = text("button", "判断を解除");
@@ -299,6 +311,12 @@ function reviewControls(item, config) {
 }
 function render(result) {
   view = result;
+  const inbox=el("taskInboxList");
+  if(inbox){
+    const rows=(result.run?.candidates || []).filter(item=>!["confirmed","excluded","kept","linked","due-updated"].includes(item.phase));
+    inbox.replaceChildren(...candidateGroups(rows,result.config));
+    el("taskInboxStatus").textContent=(result.run?.error || "")+" 今回の確認対象 "+rows.length+"件（保留含む）";
+  }
   const config = view.config;
   el("automationProject").replaceChildren(
     ...view.projects.map((project) => {
@@ -470,6 +488,20 @@ function candidateGroups(items, config) {
       text("strong", item.title),
       text("p", (phases[item.phase] || item.phase) + " · " + item.reason),
     );
+    if(item.previousTitle && item.previousTitle!==item.title)row.append(text("p","登録時の名前 · "+item.previousTitle));
+    if(item.previousDue!==undefined && item.previousDue!==item.due)row.append(text("p","前回の期限 "+(item.previousDue||"未確認")+" → "+(item.due||"記載なし")));
+    if(item.itemId && ["source-changed","held","kept","apply-pending"].includes(item.phase)){
+      for(const [choice,label] of [["apply","期限を反映"],["keep","現在のまま"],["hold","保留"]]){
+        if(choice==="apply"&&!item.canApply)continue;
+        const button=text("button",label);
+        button.type="button";
+        button.onclick=async()=>{
+          const prompt=choice==="apply"?"次回の調査で元情報とGitHubを再照合し、期限を "+item.due+" に更新します。":"この版の自動更新を止めます。元情報が変われば再確認します。";
+          if(await confirmAction(prompt,label))await update({action:"change",id:item.id,version:item.version,configRevision:config.revision,changeRevision:item.changeRevision,choice});
+        };
+        row.append(button);
+      }
+    }
     if (item.due) row.append(text("p", "期限 " + item.due));
     if (item.kind === "kit")
       row.append(
@@ -507,7 +539,7 @@ function candidateGroups(items, config) {
       row.append(link);
     }
     if (
-      !item.itemId &&
+      (!item.itemId || item.phase==="linked") &&
       !["unknown", "conflict", "source-changed"].includes(item.phase)
     )
       row.append(reviewControls(item, config));
@@ -534,7 +566,7 @@ function candidateGroups(items, config) {
     // 対応不要も検索できるよう同じ分類内で管理する。
     if (item.phase === "excluded") continue;
     const row = active[activeIndex++];
-    const group = item.itemId || ["confirmed", "unknown", "conflict", "source-changed", "fields-pending"].includes(item.phase)
+    const group = ["source-changed","duplicate-review","held","apply-pending"].includes(item.phase) ? pending : item.itemId || ["confirmed", "unknown", "conflict", "source-changed", "fields-pending"].includes(item.phase)
       ? registered : item.humanConfirmed && !item.reviewChanged ? saved : pending;
     group.append(row);
   }
@@ -607,6 +639,7 @@ async function update(body) {
     }
   } catch (error) {
     el("automationStatus").textContent = error.message;
+    if(el("taskInboxStatus")) el("taskInboxStatus").textContent=error.message;
   } finally {
     busy = false;
     for (const node of el("automationForm").elements) node.disabled = false;
@@ -674,3 +707,7 @@ el("automationDriveMode").onchange = () => {
   el("automationSources").parentElement.hidden =
     el("automationDriveMode").value === "all";
 };
+
+el("taskInbox")?.addEventListener("toggle",()=>{
+  if(el("taskInbox").open) update();
+});

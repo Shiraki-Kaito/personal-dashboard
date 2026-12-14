@@ -5,7 +5,7 @@ const folderKey = "backup:folder";
 const validId = (value) =>
   typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value);
 const fields =
-  "id,name,mimeType,trashed,shared,driveId,owners(emailAddress,me),parents,appProperties,size";
+  "id,name,mimeType,trashed,shared,driveId,owners(emailAddress,me),parents,appProperties,size,createdTime,modifiedTime";
 function requirePrivate(file, credential) {
   if (
     !file ||
@@ -134,7 +134,7 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
         const params = new URLSearchParams({
           q: "'" + folder.id + "' in parents and trashed = false",
           pageSize: "100",
-          fields: "nextPageToken,incompleteSearch,files(id,name,size,createdTime,mimeType,shared,ownedByMe,appProperties)",
+          fields: "nextPageToken,incompleteSearch,files(id,name,size,createdTime,modifiedTime,mimeType,shared,ownedByMe,appProperties)",
           spaces: "drive",
         });
         if (pageToken) params.set("pageToken", pageToken);
@@ -150,7 +150,7 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
           const managed = file.ownedByMe === true && file.shared === false &&
             file.mimeType === "application/json" && file.appProperties?.backupPurpose === marker &&
             /^backup-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.json$/.test(file.name);
-          objects.push({ key: file.id, managed, created: Date.parse(file.createdTime), bytes: Number(file.size) });
+          objects.push({ key: file.id, managed, trigger:file.appProperties?.backupTrigger, protected:file.appProperties?.protected==="true" || file.modifiedTime!==file.createdTime, created: Date.parse(file.createdTime), bytes: Number(file.size) });
         }
         pageToken = result.nextPageToken;
         if (pageToken && (typeof pageToken !== "string" || pages.size >= 9))
@@ -162,7 +162,21 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
       } while (pageToken);
       return { objects, truncated: false };
     },
-    async put(id, text) {
+    async trash(row) {
+      await checkFolder();
+      const file=await api.metadata(row.key);
+      requirePrivate(file,api.credential);
+      if(file.id!==row.key || file.parents?.length!==1 || file.parents[0]!==folder.id ||
+         file.appProperties?.backupPurpose!==marker || file.appProperties.backupTrigger!=="cron" ||
+         file.appProperties.protected==="true" || file.mimeType!=="application/json" ||
+         Date.parse(file.createdTime)!==row.created || file.modifiedTime!==file.createdTime || Number(file.size)!==row.bytes)
+        throw new InputError("対象世代を再確認できません");
+      const result=await api.json("drive/v3/files/"+row.key+"?fields=id,trashed",{
+        method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({trashed:true})});
+      if(result.id!==row.key || result.trashed!==true || (await api.metadata(row.key)).trashed!==true)
+        throw new InputError("ゴミ箱への移動結果を確認できません");
+    },
+    async put(id, text, trigger) {
       if (!validId(id)) throw new InputError("保存IDが不正です");
       await checkFolder();
       const boundary = "dashboard_" + crypto.randomUUID();
@@ -172,7 +186,7 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
           "backup-" + new Date().toISOString().replaceAll(":", "-") + ".json",
         mimeType: "application/json",
         parents: [folder.id],
-        appProperties: { backupPurpose: marker },
+        appProperties: { backupPurpose: marker, backupTrigger:trigger || "manual" },
       };
       const body =
         "--" +

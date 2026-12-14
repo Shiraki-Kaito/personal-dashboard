@@ -138,6 +138,7 @@ async function loadHealth() {
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
         if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
         monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
+        monitor.append(text("p",backup.retention?.pending?"整理結果未確認 · 自動整理を停止中":backup.retentionEnabled?"自動整理あり · 対象は新版の通常Cron保存分のみ":"自動整理は無効です。保存済みファイルは移動しません。"));
         if(backup.downloadable && backup.drive?.connected) monitor.append(generationPanel());
         if(backup.folder)monitor.append(text('p','保存先：'+backup.folder.name+(backup.folder.ready?'':'（作成結果の確認待ち）')));
       }
@@ -183,7 +184,26 @@ async function loadHealth() {
         monitor.append(button);
       }
 
-      for (const item of monitoring.alerts) monitor.append(text("p",`${time(item.createdAt)} · ${item.label} · ${deliveryLabels[item.status] || "要確認"}`));
+      for (const item of [...monitoring.alerts].reverse()){
+        const row=document.createElement("article");
+        const stage=item.recoveredAt?"復旧 "+time(item.recoveredAt):["cronStopped","backupCapacity"].includes(item.kind)?"復旧未確認":"";
+        const delivery=item.recoveredAt&&item.status==="pending"?"復旧により送信停止":deliveryLabels[item.status];
+        row.append(text("p",[time(item.createdAt),item.label,stage,delivery,item.acknowledgedAt?"確認済み":""].filter(Boolean).join(" · ")));
+        if(!item.acknowledgedAt){
+          const ack=text("button","確認済みにする");
+          ack.type="button";
+          ack.onclick=async()=>{
+            ack.disabled=true;
+            try{
+              const response=await fetch("/api/security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"acknowledge",id:item.id})});
+              if(!response.ok)throw Error("通知の確認に失敗しました");
+              await refreshHealth();
+            }catch(error){ack.disabled=false;row.append(text("p",error.message));}
+          };
+          row.append(ack);
+        }
+        monitor.append(row);
+      }
       if (!monitoring.alerts.length) monitor.append(text("p","保存期間内の検知記録はありません。未監視の管理権限・費用・鍵の利用状況まで安全と確認した表示ではありません。"));
     }
     el("healthSummary").textContent = result.counts
@@ -322,7 +342,7 @@ function generationPanel(){
       const response=await fetch("/api/security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"generations"})});
       const plan=await response.json();
       if(!response.ok)throw Error(plan.error || "保存世代を確認できません");
-      result.replaceChildren(text("p","空き "+plan.remaining+"件 ／ 判定外 "+plan.other+"件。直近7日・各日の最新・最終照合分を保持。復元できるコピーを確保してからDriveで整理してください。自動削除はしません。"));
+      result.replaceChildren(text("p","空き "+plan.remaining+"件 ／ 判定外 "+plan.other+"件。直近7日は全件、30日までは日別、90日までは週別、それ以前は月別の最新と最終照合分を保持。自動整理の条件に該当する通常保存分 "+plan.rows.filter(row=>row.automatic).length+"件。旧世代・手動分は本人が確認してください。"));
       for(const keep of [false,true]){
         const rows=plan.rows.filter(row=>row.keep===keep);
         const group=document.createElement("details");

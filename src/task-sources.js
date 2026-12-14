@@ -37,8 +37,9 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
       accountIds.includes(entry.accountId),
     );
     const mismatched = timing && (timing.accountId !== sources[0].accountId || !timing.messageId || timing.messageId !== sources[0].messageId);
+    const stopSignal=sources.some(s=>s.suggestion?.hasReceiptStatement || /取消|キャンセル|中止|提出済|受付完了|対応不要/.test(s.title));
     const ready =
-      !mismatched &&
+      !stopSignal && !mismatched &&
       sources.length === 1 &&
       !group.pending &&
       !group.chronologyUncertain &&
@@ -60,6 +61,7 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
     result.push({
       id: await candidateDigest("mail:" + group.caseKey),
       kind: "mail",
+      stopSignal,
       sourceVersion: await candidateDigest(
         JSON.stringify([
           group.latestAt,
@@ -78,6 +80,7 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
       reason: ready
         ? "最新の明確な依頼と確定期限"
         : [
+            stopSignal && "中止・受付済みなどの可能性があります",
             mismatched && "確定期限の元メールと現在の依頼が一致しません",
             sources.length !== 1 && "複数のメールの依頼関係を確認してください",
             (group.pending || group.chronologyUncertain) &&
@@ -103,7 +106,7 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
   }
   return result;
 }
-export async function driveTaskCandidates(sources, now = Date.now()) {
+export async function driveTaskCandidates(sources, now = Date.now(), registered = new Set()) {
   const groups = new Map();
   for (const source of sources)
     for (const fact of source.facts || []) {
@@ -123,7 +126,14 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
         ),
     );
     const { source, fact } = entries[0];
-    if (fact.kind !== "next" || !fact.personal) continue;
+    if (fact.kind !== "next" || !fact.personal) {
+      const id=await candidateDigest("drive:"+key);
+      if(registered.has(id))result.push({id,kind:"drive",title:fact.text.slice(0,180),sourceName:source.name,
+        sourceUrl:"https://drive.google.com/file/d/"+encodeURIComponent(source.id)+"/view",
+        sourceVersion:await candidateDigest(factIdentity(source,fact)),evidence:fact.text.slice(0,300),
+        due:null,ready:false,registrationBlocked:true,stopSignal:true,reason:"担当変更・完了などの可能性。元資料を確認してください"});
+      continue;
+    }
     const conflicting = entries.some(
       (item) =>
         item.fact.date === fact.date &&
@@ -240,7 +250,8 @@ export async function collectTaskCandidates(
     (config.driveMode === "all"
       ? !!scan?.complete
       : selected.length === config.sourceIds.length);
-  const drive = await driveTaskCandidates(sources, now);
+  const registered = new Set([...(await storage.list({prefix:"automation:registration:"+config.project+":"})).values()].map(record=>record.candidateId));
+  const drive = await driveTaskCandidates(sources, now, registered);
   if (!driveReady)
     for (const item of drive) {
       item.ready = false;

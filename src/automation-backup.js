@@ -65,7 +65,7 @@ export async function createAutomationBackup(storage, scope) {
         "project",
         "candidateId",
         "version",
-        "decision",
+        "decision", "linkedItem",
         "confirmedAt",
         "title",
         "status",
@@ -109,7 +109,8 @@ export function automationRestoreEntries(value, scope) {
       !projectExists(review.project) ||
       !/^[a-f0-9]{64}$/.test(review.candidateId) ||
       !/^[a-f0-9]{64}$/.test(review.version) ||
-      !["accept", "ignore"].includes(review.decision) ||
+      !["accept", "ignore","hold","link"].includes(review.decision) ||
+      (review.decision==="link" && !identifier(review.linkedItem)) ||
       !Number.isSafeInteger(review.confirmedAt) ||
       review.confirmedAt < 0 ||
       (review.decision === "accept" &&
@@ -133,7 +134,7 @@ export function automationRestoreEntries(value, scope) {
         "project",
         "candidateId",
         "version",
-        "decision",
+        "decision", "linkedItem",
         "confirmedAt",
         "title",
         "status",

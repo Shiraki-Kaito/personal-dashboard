@@ -1,6 +1,7 @@
-import { overviewSummary } from "./overview-summary.js";
+import {calendarEventText} from "./calendar-cards.js";
+import { dailyPlan, overviewSummary } from "./overview-summary.js";
 const el = id => document.getElementById(id);
-const labels = {tasks:"要確認タスク",mail:"重要な案件",calendar:"これからの予定",drive:"チームの進捗"};
+const labels = {tasks:"今日の計画",mail:"重要な案件",calendar:"これからの予定",drive:"チームの進捗"};
 const sources = {};
 let active = null;
 function node(tag, className, text) {
@@ -107,6 +108,7 @@ else el("weeklySection").before(el("driveGroups").closest("section"));
 document.body.classList.add("compact-enabled");
 
 export function updateOverview(state) {
+  renderDailyPlan(state);
   const summary=overviewSummary(state);
   for(const [key,value]of Object.entries(summary)){
     for(const element of document.querySelectorAll(`[data-count="${key}"]`))element.textContent=value.count;
@@ -119,4 +121,34 @@ export function updateOverview(state) {
   warning.hidden=!alertCount && !noticeCount;
   warning.classList.toggle("overview-information", !alertCount);
   warning.textContent=alertCount ? "取得状況に注意 "+alertCount : "本文の確認範囲 "+noticeCount;
+}
+
+
+function renderDailyPlan(state){
+  const target=el("dailyPlan");
+  const plan=dailyPlan(state);
+  const blocks=[];
+  for(const [key,title] of [["urgent","最優先"],["picks","今日進めたい"],["events","今日の残りの予定"],["later","時間があれば"],["waiting","返事待ち"]]){
+    const rows=plan[key];
+    if(!rows.length)continue;
+    const group=node("details","plan-section");
+    group.dataset.kind=key;
+    group.open=target.querySelector('[data-kind="'+key+'"]')?.open ?? !["later","waiting"].includes(key);
+    group.append(node("summary",null,title+"　"+rows.length+"件"));
+    for(const row of rows){
+      const line=node("button","plan-line");
+      line.type="button";
+      const tag=key==="events"?calendarEventText(row):[row.plan?.group,row.due||"期限なし"].filter(Boolean).join(" · ");
+      line.append(node("span",null,row.title),node("small",null,tag));
+      line.onclick=()=>{
+        if(key==="events"){openOverview("calendar");return;}
+        dialog.close();restore();
+        document.dispatchEvent(new CustomEvent("dashboard:open-task",{detail:{projectId:row.projectId,itemId:row.id}}));
+      };
+      group.append(line);
+    }
+    blocks.push(group);
+  }
+  if(!state.calendar?.complete || state.sources?.some(s=>s.stale))blocks.unshift(node("p","task-warning","取得範囲に注意。古いタスクは候補から外しています。"));
+  target.replaceChildren(...blocks);
 }

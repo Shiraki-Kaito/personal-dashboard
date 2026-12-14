@@ -44,6 +44,7 @@ export async function kitTaskCandidates(
     result.push({
       id: await candidateDigest("kit:" + JSON.stringify(identity)),
       kind: "kit",
+      stopSignal: fresh && row.state === "submitted",
       sourceVersion: await candidateDigest(
         JSON.stringify([
           row.course,

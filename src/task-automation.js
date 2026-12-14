@@ -6,11 +6,12 @@ import { validReporterAliases } from "./automation-names.js";
 import { projectsFrom, catalog } from "./catalog.js";
 import { transport, projectSettings } from "./github.js";
 import {
+  candidateVersion,
   reviewCandidate,
   reviewKey,
   saveCandidateReview,
 } from "./automation-review.js";
-import { initializeReviewedFields } from "./automation-fields.js";
+import { initializeReviewedFields, followDeadline } from "./automation-fields.js";
 import { connectionView } from "./automation-connection.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { reportSourceCatalog } from "./progress-sources.js";
@@ -131,6 +132,8 @@ export async function automationView(env, storage, request = null) {
               ? candidate.reason
               : reviewed.reason,
           phase:
+            reviewed.held ? "held" : reviewed.linkedItem ? "linked" :
+            reviewed.excluded ? "excluded" : candidate.phase==="linked" || (candidate.phase==="held" && !candidate.itemId) ? "review" :
             candidate.itemId ||
             [
               "unknown",
@@ -203,6 +206,15 @@ export async function saveAutomationReview(env, storage, input, request) {
     (item) => item.project === config?.project && item.mode === "production",
   );
   if (!project) throw new InputError("登録先Projectを再確認してください");
+  if(input.decision==="link"){
+    const run=await storage.get("automation:run");
+    const row=run?.candidates.find(c=>c.id===input.id);
+    const expected=row?.duplicates?.find(item=>item.id===input.linkedItem);
+    if(!expected)throw new InputError("重複候補を再取得してください");
+    const live=await registrationInventory(project.project,request);
+    if(!live.some(item=>item.id===expected.id && !item.isArchived && item.content?.title===expected.title))
+      throw new InputError("候補の変更・消失を検出しました");
+  }
   const settings =
     input.decision === "accept"
       ? await projectSettings(project, request)
@@ -381,7 +393,9 @@ export async function runTaskAutomation(
       const existing = entries.get(
         "automation:registration:" + config.project + ":" + candidate.id,
       );
-      if (candidate.excluded && !existing) phase = "excluded";
+      if (candidate.held && !existing) phase="held";
+      else if (candidate.linkedItem && !existing) { phase="linked"; itemId=candidate.linkedItem; }
+      else if (candidate.excluded && !existing) phase = "excluded";
       else if (existing?.phase === "confirmed" && !(existing.destination === 'life' && !existing.issueUrl)) {
         phase =
           existing.title === candidate.title &&
@@ -389,6 +403,16 @@ export async function runTaskAutomation(
             ? "confirmed"
             : "source-changed";
         itemId = existing.itemId;
+        const job=await storage.get("automation:fields:"+config.project+":"+candidate.id);
+        if (phase==="source-changed" || candidate.registrationBlocked || candidate.stopSignal ||
+            (job?.appliedVersion && job.appliedVersion!==candidate.version)) {
+          phase=await followDeadline(storage,{...configProject,revision:config.revision},candidate,existing,api,fieldAttempts<maximumRegistrations);
+          if(candidate.followAttempt){
+            fieldAttempts++;
+            stats.fieldsAttempted++;
+            if(phase==="due-updated")stats.fieldsCompleted++;
+          }
+        }
       } else if (
         ((candidate.ready && !candidate.registrationBlocked) || existing) &&
         processed < maximumRegistrations
@@ -408,13 +432,14 @@ export async function runTaskAutomation(
           now,
         );
         phase = registered.phase;
+        if(registered.duplicates) candidate.duplicates=registered.duplicates;
         if (existing && phase === "confirmed") stats.retriesResolved++;
         itemId = registered.itemId || null;
         processed++;
       } else if (candidate.ready) phase = "queued";
       const lifeRegistration = await storage.get('automation:registration:' + config.project + ':' + candidate.id);
       if (
-        (candidate.humanConfirmed || lifeRegistration?.destination === 'life') &&
+        !existing && (candidate.humanConfirmed || lifeRegistration?.destination === 'life') &&
         phase === "confirmed" &&
         itemId &&
         (
@@ -457,7 +482,7 @@ export async function runTaskAutomation(
       if (
         job.step === 2 ||
         current?.reviewChanged ||
-        current?.phase === "source-changed" ||
+        ["source-changed","held","kept","conflict"].includes(current?.phase) ||
         attemptedFields.has(job.candidate.id) ||
         fieldAttempts >= maximumRegistrations
       )
@@ -549,4 +574,32 @@ export async function runTaskAutomation(
     ].slice(-48),
   );
   return run;
+}
+
+
+// 画面の判断は元情報の版にだけ結び付ける。書き込みは次回の再取得後に行う。
+export async function saveSourceChoice(storage,input) {
+  const config=await storage.get(configKey);
+  const run=await storage.get("automation:run");
+  const item=run?.candidates?.find(row=>row.id===input.id);
+  if(!config?.enabled || config.revision!==input.configRevision ||
+      run?.configRevision!==config.revision || !item?.itemId ||
+      !["source-changed","held","kept","apply-pending"].includes(item.phase) ||
+      !["keep","hold","apply"].includes(input.choice) ||
+      (input.choice==="apply" && !item.canApply) ||
+      input.version!==await candidateVersion(item.originalCandidate || item))
+    throw new InputError("元情報と最新の判断を再確認してください");
+  const suffix=config.project+":"+item.id;
+  const record=await storage.get("automation:registration:"+suffix);
+  const key="automation:change:"+suffix;
+  const previous=await storage.get(key);
+  if(record?.phase!=="confirmed" || record.itemId!==item.itemId ||
+      (previous?.revision||null)!==(input.changeRevision||null))
+    throw new InputError("登録先または保存済み判断が変わりました");
+  const revision=crypto.randomUUID();
+  await storage.put(key,{itemId:item.itemId,version:input.version,choice:input.choice,
+    configRevision:config.revision,revision});
+  item.changeRevision=revision;
+  item.phase={keep:"kept",hold:"held",apply:"apply-pending"}[input.choice];
+  await storage.put("automation:run",run);
 }

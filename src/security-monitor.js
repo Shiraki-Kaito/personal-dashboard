@@ -1,3 +1,4 @@
+import {InputError} from "./sync.js";
 import { scheduledBackupView } from './scheduled-backup.js';
 import { backupCoverage } from './backup-coverage.js';
 import { recoveryCheckpointView } from './recovery-checkpoint.js';
@@ -11,6 +12,8 @@ const retentionMs = 7 * cooldownMs;
 // Gmailは更新・本人照合・送信の各8秒に、状態保存の余裕を加える。
 const deliveryTimeoutMs = 30_000;
 const rules = {
+  cronRecovered:{threshold:1,label:"毎時処理が再び完走しました。個別サービスの状態は取得状況で確認してください"},
+  capacityRecovered:{threshold:1,label:"バックアップ保存枠の警告が解消し、新しい保存を照合しました"},
   cronStopped: {threshold:1, label:'毎時処理の完走を150分以上確認できません。取得状況を確認してください'},
   denied: {threshold:20, label:'認証・認可の拒否が増加しています'},
   volume: {threshold:300, label:'APIの取得回数が増加しています'},
@@ -31,7 +34,7 @@ export async function recordMonitorSignal(storage, kind, now = Date.now()) {
   const current = !bucket || bucket.until <= now ? {until:now+windowMs,count:0} : bucket;
   current.count = Math.min(current.count+1,rules[kind].threshold);
   state.buckets[kind] = current;
-  if (current.count >= rules[kind].threshold && !state.alerts.some(item=>item.kind===kind && now-item.createdAt<cooldownMs)) {
+  if (current.count >= rules[kind].threshold && !state.alerts.some(item=>item.kind===kind && !item.recoveredAt && now-item.createdAt<cooldownMs)) {
     state.alerts.push({id:crypto.randomUUID(),kind,createdAt:now,status:'pending',attempts:0,nextAt:now});
     state.alerts = state.alerts.slice(-40);
   }
@@ -61,7 +64,7 @@ export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=
   const gmail=env.SECURITY_ALERTS_ENABLED==='true' && env.SECURITY_ALERT_PROVIDER==='gmail' && (await gmailNotificationStatus(env,storage)).connected;
   if (env.SECURITY_ALERT_PROVIDER==='gmail' ? !gmail : !configured(env)) return;
   if(!onlyTest && state.lastDeliveryAttempt && now-state.lastDeliveryAttempt<60*minute)return;
-  const due = state.alerts.filter(item=>item.status==='pending' && item.nextAt<=now && (!onlyTest || item.kind==='test'));
+  const due = state.alerts.filter(item=>!item.recoveredAt && item.status==='pending' && item.nextAt<=now && (!onlyTest || item.kind==='test'));
   const alert = due.find(item=>item.kind==="cronStopped") || due[0];
   if (!alert) return;
   // 外部送信の直前に結果不明を保存。再起動・応答消失で無条件に再送しない。
@@ -87,4 +90,26 @@ export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=
     }
   } finally { clearTimeout(timer); }
   await storage.put(storeKey,state);
+}
+
+
+// 確認済みは閲覧記録のみ。未配信の送信・再送制御は変更しない。
+export async function acknowledgeAlert(storage,id,now=Date.now()){
+  const state=await load(storage,now);
+  const item=state.alerts.find(a=>a.id===id);
+  if(!item || typeof id!=="string")throw new InputError("通知履歴を再取得してください");
+  item.acknowledgedAt ??= now;
+  await storage.put(storeKey,state);
+}
+
+// 原因が特定できた障害だけを復旧扱いにする。
+export async function recordRecovery(storage,kind,now=Date.now()){
+  const recovered={cronStopped:"cronRecovered",backupCapacity:"capacityRecovered"}[kind];
+  if(!recovered)throw new InputError("復旧対象が不正です");
+  const state=await load(storage,now);
+  const open=state.alerts.filter(a=>a.kind===kind&&!a.recoveredAt);
+  if(!open.length)return;
+  for(const alert of open)alert.recoveredAt=now;
+  await storage.put(storeKey,state);
+  await recordMonitorSignal(storage,recovered,now);
 }

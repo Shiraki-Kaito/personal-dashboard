@@ -172,6 +172,7 @@
               ↻
             </button>
           </div>
+          <section id="dailyPlan" aria-label="今日の計画"></section>
           <div class="panel-toolbar">
             <div class="segmented" aria-label="タスクの分類">
               <button id="homePriorityTab" class="selected" aria-pressed="true">
@@ -654,6 +655,11 @@
           <p id="quickTaskStatus" role="status" class="quick-task-message"></p>
           <div id="quickTaskPending"></div>
           <p id="taskInlineStatus" role="status" class="quick-task-message"></p>
+          <details id="taskInbox" class="recovery-guide">
+            <summary>自動タスクの確認・変更</summary>
+            <p role="status" id="taskInboxStatus">候補を読み込みます</p>
+            <div id="taskInboxList"></div>
+          </details>
           <div class="project-toolbar">
             <label class="project-picker"
               ><span>Project</span

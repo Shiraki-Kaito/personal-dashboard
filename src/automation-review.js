@@ -46,6 +46,10 @@ export async function reviewCandidate(candidate, review, config) {
       reason:
         "本人確認後に元情報または接続設定が変わりました。変更内容を再確認してください",
     };
+  if (["hold","link"].includes(review.decision))
+    return {...candidate,version,ready:false,reviewRevision:review.revision,
+      held:review.decision==="hold",linkedItem:review.linkedItem,
+      reason:review.decision==="hold"?"本人が保留中":"既存のタスクに関連付け済み。追加登録しません"};
   if (review.decision === "ignore")
     return {
       ...candidate,
@@ -64,6 +68,7 @@ export async function reviewCandidate(candidate, review, config) {
     version,
     reviewRevision: review.revision,
     humanConfirmed: true,
+    separate:review.separate===true,
     reason: "本人が担当・未完了・状態・期限を確認しました",
   };
 }
@@ -81,7 +86,7 @@ export async function saveCandidateReview(
     !config ||
     !validId(input.id) ||
     input.configRevision !== config.revision ||
-    !["accept", "ignore", "reset"].includes(input.decision)
+    !["accept", "ignore", "reset","hold","link"].includes(input.decision)
   )
     throw new InputError("設定または操作を再取得してください");
   const candidate = (run?.candidates || []).find(
@@ -112,6 +117,12 @@ export async function saveCandidateReview(
     throw new InputError(
       "登録処理済み・結果不明の記録はここで変更できません。GitHubとの照合後にタスク画面で編集してください",
     );
+  const match=candidate.duplicates?.find(item=>item.id===input.linkedItem);
+  if(input.decision==="link" && (candidate.phase!=="duplicate-review" || !match || original.kind==="kit"))
+    throw new InputError("最新の重複候補から選択してください");
+  if(input.separate && (input.decision!=="accept" || candidate.phase!=="duplicate-review" ||
+      original.kind==="kit" || input.title?.trim()===original.title))
+    throw new InputError("別タスクには区別できる新しい名前が必要です");
   if (input.decision === "reset") {
     await storage.delete(key);
     return;
@@ -148,6 +159,8 @@ export async function saveCandidateReview(
     version: input.version,
     revision: crypto.randomUUID(),
     decision: input.decision,
+    ...(input.separate?{separate:true}:{}),
+    ...(input.decision==="link"?{linkedItem:input.linkedItem}:{}),
     confirmedAt: now,
     ...(input.decision === "accept"
       ? { title: input.title.trim(), status: input.status, due: input.due }
