@@ -1,5 +1,5 @@
 import {calendarEventText} from "./calendar-cards.js";
-import { dailyPlan, overviewSummary } from "./overview-summary.js";
+import { dailyPlan, overviewSummary } from "./overview-summary.js?v=plan1";
 const el = id => document.getElementById(id);
 const labels = {tasks:"今日の計画",mail:"重要な案件",calendar:"これからの予定",drive:"チームの進捗"};
 const sources = {};

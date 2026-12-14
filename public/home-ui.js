@@ -5,7 +5,7 @@ import { createCalendarCard } from "./calendar-cards.js";
 import { openTimingEditor } from "./timing-editor.js?v=cleanup1";
 import { sessionFetch as fetch } from "./session-connection.js";
 import { confirmDiscard } from "./confirm.js";
-import { updateOverview } from "./overview-ui.js";
+import { updateOverview } from "./overview-ui.js?v=plan1";
 const el = (id) => document.getElementById(id);
 const pollMs = 60000;
 const visibleTimingCount = 3;
