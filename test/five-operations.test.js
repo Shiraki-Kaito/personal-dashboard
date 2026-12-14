@@ -110,3 +110,45 @@ test("無効時は通信なし。承認設定の模擬環境でも応答喪失�
  await assert.rejects(retainBackups(env,s,now,destination),/lost/);
  await retainBackups(env,s,now,destination);assert.equal(moved,1);
 });
+
+
+test("整理対象ゼロでも判定を記録し、同じ保存では再照合しない",async()=>{
+  const storage=memory(),now=Date.UTC(2026,11,14);
+  const env={AUTOMATIC_BACKUP_ENABLED:"true",BACKUP_RETENTION_MODE:"trash-cron-v1"};
+  const snapshot={lastSuccess:now,lastObject:{scope:"s",key:"latest",trigger:"cron"}};
+  await storage.put("security:scheduledBackup",snapshot);
+  let calls=0;
+  const destination=async()=>({scope:"s",list:async()=>{
+    calls++;
+    return {objects:[{key:"latest",managed:true,bytes:100,created:now,trigger:"cron"}]};
+  }});
+  await retainBackups(env,storage,now,destination);
+  await retainBackups(env,storage,now+3600000,destination);
+  assert.equal(calls,1);
+  assert.deepEqual(await storage.get("security:backup-retention"),{
+    checkedAt:now,snapshotAt:now,scanned:1,eligible:0,pending:false,movedAt:null
+  });
+});
+
+test("通常保存の古い重複世代を1件だけ移動し6時間以内は移動しない",async()=>{
+  const storage=memory(),now=Date.UTC(2026,11,14);
+  const env={AUTOMATIC_BACKUP_ENABLED:"true",BACKUP_RETENTION_MODE:"trash-cron-v1",
+    BACKUP_ENCRYPTION_KEY:crypto.getRandomValues(Buffer.alloc(32)).toString("base64")};
+  const file=await sealScheduledBackup({version:4,documents:{}},env.BACKUP_ENCRYPTION_KEY);
+  const digest=Buffer.from(await crypto.subtle.digest("SHA-256",Buffer.from(file))).toString("base64");
+  const lastObject={scope:"s",key:"latest",digest,trigger:"cron"};
+  await storage.put("security:scheduledBackup",{lastSuccess:now,lastObject});
+  const moved=[];
+  const destination=async()=>({scope:"s",get:async()=>({size:file.length,text:async()=>file}),
+    list:async()=>({objects:["latest","old","second","keep"].map((key,i)=>({
+      key,trigger:"cron",managed:true,bytes:file.length,created:i?now-9*86400000+i:now
+    }))}),trash:async row=>moved.push(row.key)});
+  await retainBackups(env,storage,now,destination);
+  await storage.put("security:scheduledBackup",{lastSuccess:now+1,lastObject});
+  await retainBackups(env,storage,now+1,destination);
+  assert.deepEqual(moved,["old"]);
+  const audit=await storage.get("security:backup-retention");
+  assert.equal(audit.movedAt,now);
+  assert.equal(audit.eligible,2);
+  assert.equal(audit.pending,false);
+});

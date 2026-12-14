@@ -318,13 +318,25 @@ export async function retainBackups(env,storage,now=Date.now(),destination=creat
   const last=await storage.get(retentionKey);
   if(last?.pending || !state?.lastObject || state.pending || state.error || state.lastObject.trigger!=="cron" ||
     !Number.isFinite(state.lastSuccess) || now<state.lastSuccess || now-state.lastSuccess>intervalMs ||
-    last?.checkedAt>now-intervalMs)return;
+    last?.movedAt>now-intervalMs || last?.snapshotAt===state.lastSuccess)return;
   const bucket=await destination(env,storage);
   if(state.lastObject.scope!==bucket.scope)throw new InputError("保存先が変わりました");
   const list=await bucket.list();
   const plan=generationPlan(list,state,now);
   const target=plan.rows.filter(row=>row.automatic).at(-1);
-  if(!target)return;
+  // 0件でもCronの判定を残す。同じ保存世代を毎時読み直さない。
+  const audit={
+    checkedAt:now,
+    snapshotAt:state.lastSuccess,
+    scanned:list.objects.length,
+    eligible:plan.rows.filter(row=>row.automatic).length,
+    movedAt:last?.movedAt ?? null,
+    pending:false
+  };
+  if(!target){
+    await storage.put(retentionKey,audit);
+    return;
+  }
   const latest=await downloadSavedBackup(env,storage,async()=>bucket);
   const copy=await openScheduledBackup(latest,env.BACKUP_ENCRYPTION_KEY);
   if(copy.version!==4 || !copy.documents)throw new InputError("新しい世代の復号・形式を確認できません");
@@ -334,7 +346,7 @@ export async function retainBackups(env,storage,now=Date.now(),destination=creat
   const old=await bucket.get(id);
   if(!row || old.size!==row.bytes)throw new InputError("対象世代に変更があります");
   await openScheduledBackup(await old.text(),env.BACKUP_ENCRYPTION_KEY);
-  await storage.put(retentionKey,{checkedAt:now,pending:true});
+  await storage.put(retentionKey,{...audit,pending:true});
   await bucket.trash(row);
-  await storage.put(retentionKey,{checkedAt:now,pending:false,movedAt:now});
+  await storage.put(retentionKey,{...audit,movedAt:now});
 }

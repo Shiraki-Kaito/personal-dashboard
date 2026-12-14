@@ -133,12 +133,17 @@ async function loadHealth() {
           const capacity=backup.capacity;
           monitor.append(text('p','保存前の確認：'+capacity.count+'件'+(capacity.complete?'':'以上')+' ／ 上限 '+backup.maximumObjects+'件 ／ 確認 '+time(capacity.checkedAt)));
           monitor.append(text('p',capacity.complete?'その時点の空き '+capacity.remaining+'件。保存後・外部での変更はこの件数に含みません。':'一覧が未完了のため、残り枠は確認できません。'));
-          if(capacity.warning)monitor.append(text('p','要確認：バックアップ保存枠が少ないか、全件を確認できません。120件で新規保存を停止します。復旧できるコピーを確保してから保存先を確認してください。自動削除は行いません。'));
+          if(capacity.warning)monitor.append(text('p','要確認：バックアップ保存枠が少ないか、全件を確認できません。120件で新規保存を停止します。復旧できるコピーを確保してから保存先を確認してください。'));
         }else monitor.append(text('p','保存枠：未確認。次回の保存時に件数を確認します。'));
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
         if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
         monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
         monitor.append(text("p",backup.retention?.pending?"整理結果未確認 · 自動整理を停止中":backup.retentionEnabled?"自動整理あり · 対象は新版の通常Cron保存分のみ":"自動整理は無効です。保存済みファイルは移動しません。"));
+        const audit=backup.retention;
+        if(Number.isInteger(audit?.eligible) && !audit.pending){
+          const moved=audit.movedAt===audit.checkedAt ? 1 : 0;
+          monitor.append(text("p","自動整理の最終判定 "+time(audit.checkedAt)+" ／ 照合 "+audit.scanned+"件 ／ 対象 "+audit.eligible+"件 ／ ゴミ箱へ移動 "+moved+"件"));
+        }
         if(backup.downloadable && backup.drive?.connected) monitor.append(generationPanel());
         if(backup.folder)monitor.append(text('p','保存先：'+backup.folder.name+(backup.folder.ready?'':'（作成結果の確認待ち）')));
       }
