@@ -18,13 +18,21 @@ try {
   $env:KIT_BASE_MCP_ENTRY=Join-Path $env:APPDATA 'npm\node_modules\kit-portal-mcp\dist\index.js'
   $stage='network'
   . (Join-Path $PSScriptRoot 'kit-network-ready.ps1')
-  if(!(Wait-KitPortalNetwork)){throw 'Portal transport unavailable'}
+  $connection=@{status='network'}
+  if(!(Wait-KitPortalNetwork -Probe {$connection.status=Get-KitConnection;return ($connection.status -eq 'ready')})){throw 'Portal transport unavailable'}
+  $stage='lock'
+  Repair-KitPollLock -Root $root
   $stage='login'
   $login=& powershell.exe -NoProfile -File (Join-Path $PSScriptRoot 'kit-credential.ps1') -Action login
   if($LASTEXITCODE -ne 0 -or $login -notin @('authenticated','already-authenticated')){throw 'Login required'}
   $stage='poll'
   & $NodePath (Join-Path $PSScriptRoot 'kit-local-poll.mjs')
-  if($LASTEXITCODE -ne 0){throw 'Poll failed'}
+  if($LASTEXITCODE -ne 0){
+    # A tunnel can drop after a successful login. Never retry an authentication failure here.
+    $connection.status=Get-KitConnection
+    if($connection.status -ne 'ready'){$stage='network'}
+    throw 'Poll failed'
+  }
   $ok=$true
   $stage='complete'
 } catch {
@@ -32,6 +40,7 @@ try {
 } finally {
   if($lock){
     try{
+      if($stage -eq 'network'){$env:KIT_CONNECTION_REASON=$connection.status}
       $status=if($ok){'success'}else{'failure'}
       & $NodePath (Join-Path $PSScriptRoot 'kit-job-result.mjs') $status $stage
       if($LASTEXITCODE -ne 0){$ok=$false}

@@ -309,6 +309,33 @@ function reviewControls(item, config) {
   }
   return panel;
 }
+function kitHealth(kit) {
+  const messages={
+    dns:"大学ポータルの名前解決に失敗",
+    tls:"証明書・暗号化通信を確認できません。警告を無視せず大学の接続設定を確認してください",
+    timeout:"大学ポータルの応答待ちがタイムアウト",
+    http:"大学ポータルが正常に応答していません",
+    network:"大学ポータルに接続できません",
+    login:"ポータルのログインを確認してください",
+    lock:"前回の取得処理が終了したかPCで確認してください",
+    runtime:"PCの実行環境を確認してください",
+    poll:"課題の読み取りが完了していません",
+    upload:"本人限定サイトへの取込結果を確認できません"
+  };
+  const clock=value=>value?new Date(value).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"未取得";
+  const stage=kit.failure?.stage;
+  const status=stage?"取得に注意":kit.stale?"未取得・期限超過":kit.verifiedSubset?"一部保留":"受信済み";
+  const title="KIT課題 · "+status+" ／ 保存 "+(kit.assignments?.length||0)+"件 · 保留 "+(kit.unresolvedIdentityCount||0)+"件";
+  const lines=["最終取得 "+clock(kit.lastSuccess)+" ／ サイト受信 "+clock(kit.last?.receivedAt)+"（日本時間）"];
+  if(kit.freshUntil && !kit.stale){
+    lines.push("自動登録に使える取得期限 "+clock(kit.freshUntil)+"（日本時間）");
+  }
+  if(stage)lines.push(clock(kit.failure.at)+" · "+(messages[stage]||"PCの動作を確認してください"));
+  if(["network","dns","timeout","http"].includes(stage))
+    lines.push("学内回線または大学指定のVPNに接続してください。PCにログオン中は疎通回復後に再取得します。");
+  if(kit.stale)lines.push("6時間以内の取得を確認できないため自動登録を停止。PCの起動・通信・定期実行を確認してください。");
+  return {title,lines};
+}
 function render(result) {
   view = result;
   const inbox=el("taskInboxList");
@@ -335,7 +362,11 @@ function render(result) {
   el("automationEnabled").checked = config.enabled;
   el("automationKitEnabled").checked = config.kitEnabled === true;
   const kit = view.kit || {};
+  const health=kitHealth(kit);
+  el("kitHealthTitle").textContent=health.title;
+  el("kitHealthBody").replaceChildren(...health.lines.map(line=>text("p",line)));
   el("automationKitStatus").replaceChildren(
+    ...health.lines.map(line=>text("p",line)),
     text(
       "p",
       `${kit.configured ? "取込設定済み" : "外部取込は未設定"} · ${kit.identityVerified ? "無人登録の識別設定済み" : "無人登録の識別設定は未有効"} · ${kit.stale ? "古い情報または未取得" : "保存情報あり"} · IDなし ${kit.unknownIdentity || 0}件`,
@@ -639,6 +670,8 @@ async function update(body) {
     }
   } catch (error) {
     el("automationStatus").textContent = error.message;
+    el("kitHealthTitle").textContent="KIT課題 · 状態を取得できません";
+    el("kitHealthBody").replaceChildren(text("p","通信状態を確認し、開き直してください。"));
     if(el("taskInboxStatus")) el("taskInboxStatus").textContent=error.message;
   } finally {
     busy = false;
@@ -708,6 +741,18 @@ el("automationDriveMode").onchange = () => {
     el("automationDriveMode").value === "all";
 };
 
+// タスク画面で初めて見えた時に読み込む。繰り返しのスクロールで編集内容を消さない。
+if(typeof IntersectionObserver==="function" && el("kitHealth")){
+  const observer=new IntersectionObserver(entries=>{
+    if(!entries.some(entry=>entry.isIntersecting))return;
+    observer.disconnect();
+    if(!view && !busy)update();
+  });
+  observer.observe(el("kitHealth"));
+}
+el("kitHealth")?.addEventListener("toggle",()=>{
+  if(el("kitHealth").open) update();
+});
 el("taskInbox")?.addEventListener("toggle",()=>{
   if(el("taskInbox").open) update();
 });

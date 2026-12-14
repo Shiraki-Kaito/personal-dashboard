@@ -130,10 +130,13 @@ try {
   );
   process.exitCode = 1;
 } finally {
-  await session?.close();
-  if (lock) {
-    await lock.close();
-    await unlink(join(root, "direct-poll.lock"));
+  try {
+    await session?.close();
+  } finally {
+    if (lock) {
+      await lock.close();
+      await unlink(join(root, "direct-poll.lock"));
+    }
+    clearTimeout(watchdog);
   }
-  clearTimeout(watchdog);
 }

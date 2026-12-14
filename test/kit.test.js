@@ -1,6 +1,7 @@
 import { manualKit } from "../src/kit-manual.js";
 import { kitRegistrationPreview } from "../src/kit-preview.js";
 import {
+  uploadWithStatus,
   sendLocalOutbox,
   automaticUpload,
   kitImportSource,
@@ -763,4 +764,35 @@ test('KIT登録はレポート課題とポートフォリオに限定し自己�
     const rows=await kitTaskCandidates(env,{get:async()=>state},true,now);
     assert.equal(rows.length,allowed?1:0);
   }
+});
+
+test("KIT通信障害は署名・時刻・項目を検証し、課題や連番を変更しない",async()=>{
+  const s=store();
+  await importKit(await request(),env,s,now);
+  const before=await s.get("kit:state");
+  const failure={kind:"kit-failure",source:env.KIT_IMPORT_SOURCE,at:now+1000,stage:"timeout"};
+  for(const invalid of [{extra:true},{stage:"other"},{at:now-300001},{source:"other"}]){
+    assert.equal((await importKit(await request({...failure,...invalid}),env,s,now)).status,400);
+  }
+  assert.equal((await importKit(await request(failure,{"X-Kit-Signature":"00".repeat(32)}),env,s,now)).status,401);
+  assert.equal((await importKit(await request(failure),env,s,now)).status,200);
+  assert.equal((await importKit(await request(failure),env,s,now)).status,409);
+  assert.deepEqual(await s.get("kit:state"),before);
+  assert.equal((await kitView(env,s,now+2000)).failure.stage,"timeout");
+  const next={...payload(2),collectedAt:"2026-12-07T12:00:02+09:00"};
+  assert.equal((await importKit(await request(next),env,s,now+2000)).status,200);
+  assert.equal((await kitView(env,s,now+2000)).failure,null);
+});
+
+test("失敗時は課題や認証情報を含まない状態だけを送り、失敗結果は維持する",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"kit-health-"));
+  try {
+    await writeFile(join(root,"direct-job-result.json"),JSON.stringify({
+      at:new Date(now).toISOString(),ok:false,stage:"login",private:"excluded"
+    }));
+    const sent=[];
+    await assert.rejects(uploadWithStatus(root,"fixture",async (url,key,p)=>sent.push(p)));
+    assert.deepEqual(sent,[{source:kitImportSource,at:now,stage:"login",kind:"kit-failure"}]);
+    assert.equal(JSON.parse(await readFile(join(root,"import-job-result.json"))).ok,false);
+  }finally{await rm(root,{recursive:true,force:true});}
 });

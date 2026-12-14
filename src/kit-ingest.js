@@ -68,6 +68,17 @@ export async function kitSignature(
     .map((value) => value.toString(16).padStart(2, "0"))
     .join("");
 }
+// 課題と別の署名済み障害記録。成功時刻・登録対象・取込連番には触れない。
+async function recordKitFailure(payload,env,storage,now) {
+  const stages=["dns","tls","timeout","http","network","lock","runtime","login","poll","upload"];
+  if(payload.source!==env.KIT_IMPORT_SOURCE || Object.keys(payload).length!==4 ||
+    !stages.includes(payload.stage) || !Number.isSafeInteger(payload.at) ||
+    payload.at>now+30_000 || now-payload.at>300_000)return reply(400,"状態報告が不正です");
+  const last=await storage.get("kit:failure");
+  if(last?.at>=payload.at)return reply(409,"既に受信した状態です");
+  await storage.put("kit:failure",{stage:payload.stage,at:payload.at,source:payload.source});
+  return Response.json({accepted:true});
+}
 // 機械用の狭い入口。既存の本人セッションAPIやGitHub登録をここから呼ばない。
 export async function importKit(request, env, storage, now = Date.now()) {
   if (request.method !== "POST") return reply(405, "POSTのみ利用できます");
@@ -106,6 +117,10 @@ export async function importKit(request, env, storage, now = Date.now()) {
     ))
   )
     return reply(401, "取込認証に失敗しました");
+  if(payload?.kind==="kit-failure"){
+    // 署名済みの時刻を単調増加で保存。同じ失敗の再送では状態を変更しない。
+    return recordKitFailure(payload,env,storage,now);
+  }
   try {
     validateKitEnvelope(payload);
   } catch {
@@ -160,6 +175,7 @@ export async function importKit(request, env, storage, now = Date.now()) {
 export async function kitView(env, storage, now = Date.now()) {
   const state = await storage.get("kit:state");
   const cache = state?.cache;
+  const failure=await storage.get("kit:failure");
   const preview = kitRegistrationPreview(state, now);
   const config = await storage.get("automation:config");
   preview.registered = [];
@@ -192,10 +208,13 @@ export async function kitView(env, storage, now = Date.now()) {
     }
   }
   return {
+    failure:failure?.source===env.KIT_IMPORT_SOURCE && failure?.at>(Date.parse(cache?.collectedAt)||0)
+      ? {at:failure.at,stage:failure.stage}:null,
     configured: !!configured(env),
     identityVerified: env.KIT_IDENTITY_PROFILE === "native-v1",
     last: state?.last || null,
     lastSuccess: cache?.collectedAt || null,
+    freshUntil: cache ? Date.parse(cache.collectedAt)+kitFreshMs : null,
     range: cache?.range || null,
     stale: !cache || now - Date.parse(cache.collectedAt) > kitFreshMs,
     restored: !!state?.restored,

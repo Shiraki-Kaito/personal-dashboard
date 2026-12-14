@@ -94,6 +94,24 @@ export async function automaticUpload(root, key, {
     throw error;
   }
 }
+export async function uploadWithStatus(root,key,send=deliverKit){
+  try {
+    return await automaticUpload(root,key,{send});
+  } catch(error) {
+    const job=await json(join(root,"direct-job-result.json"));
+    const reason=process.env.KIT_CONNECTION_REASON;
+    const stage=job.ok?"upload":job.stage==="network" && ["dns","tls","timeout","http"].includes(reason)
+      ? reason : job.stage;
+    try {
+      await send(kitImportOrigin+"/api/kit/import",key,{
+        kind:"kit-failure",source:kitImportSource,stage,at:Date.parse(job.at)
+      });
+    } catch {
+      throw Error("KIT collection and status reporting unconfirmed");
+    }
+    throw error;
+  }
+}
 async function main() {
   const action = process.argv[2];
   if (!["prepare", "send", "auto"].includes(action) || process.argv.length !== 3)
@@ -141,7 +159,7 @@ async function main() {
       }
       try {
         console.log(JSON.stringify(action === "auto"
-          ? await automaticUpload(root, key.trim())
+          ? await uploadWithStatus(root, key.trim())
           : await sendLocalOutbox(file, key.trim())));
       } finally {
         key = "";

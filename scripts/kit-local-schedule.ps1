@@ -11,5 +11,5 @@ $trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -Repetition
 $logon=New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
 $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 12) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-Register-ScheduledTask -TaskName $name -Action $action -Trigger @($trigger,$logon) -Principal $principal -Settings $settings -Description 'Local-only KIT direct read; no cloud, GitHub or VPN operations.' | Out-Null
+Register-ScheduledTask -TaskName $name -Action $action -Trigger @($trigger,$logon) -Principal $principal -Settings $settings -Description 'KIT direct read; signed import when configured. VPN settings are not changed.' | Out-Null
 Write-Output 'KIT local hourly task registered (logged-in user only).'
