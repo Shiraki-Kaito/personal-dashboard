@@ -27,9 +27,10 @@ function openButton(source) {
   button.className = "button button-small";
   button.onclick = () => {
     if(source.service === "automation") {
+      document.dispatchEvent(new CustomEvent("dashboard:settings-page", {detail:"automation"}));
       el("automationSettings").open=true;
       el("automationSettings").scrollIntoView({block:"nearest"});
-      el("automationConnect").focus();return;
+      el("settings-page-automation").focus();return;
     }
     el("settingsDialog").close();
     document.dispatchEvent(new CustomEvent(
@@ -65,6 +66,7 @@ function appendCoverage(row, coverage) {
   }
   row.append(text("p", "前回成功の保存範囲：" + time(coverage.snapshotAt) + "。現在も同じ内容・件数とは限りません。"));
   row.append(text("p", `取得範囲：通常 ${coverage.standardCount}件・重要候補 ${coverage.priorityCount}件（通常枠外 ${coverage.extraCount}件）。本文の確認範囲に制限 ${coverage.bodyLimitedCount}件。`));
+  if (coverage.bodyExcludedCount) row.append(text("p", `うち ${coverage.bodyExcludedCount}件は重要条件に未一致のため本文を保存していません（取得障害ではありません）。必要なメールは個別に再取得できます。`));
   row.append(text("p", `通常の続き：${coverage.standardHasMore ? "未取得あり" : "取得済み範囲の末尾まで"} ／ 重要候補の続き：${!coverage.standardHasMore ? "通常範囲に続きなし・補完不要" : coverage.priorityHasMore ? "未取得あり" : coverage.supplementCurrent ? "補完済み・検索条件の範囲内" : "補完の再確認が必要"}`));
   if (coverage.notice) row.append(text("p", coverage.notice));
   if (coverage.standardHasMore) {
@@ -99,11 +101,35 @@ async function refreshHealth() {
     const deliveryLabels = {pending:"通知待ち",unknown:"送信結果不明・自動再送停止",accepted:"送信サービス受付済み・到達未確認",failed:"再試行上限・要確認"};
     monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "外部通知は未設定です。画面内の検知記録だけを確認できます。"));
     if (monitoring) {
+      if (monitoring.warning) {
+        monitor.querySelector("summary").textContent += " · " + monitoring.warning;
+      }
       monitor.append(text("p",monitoring.limits));
+      if(monitoring.coverage){
+        const coverage=document.createElement('details');
+        coverage.append(text('summary','下書き・報告履歴の保存範囲'));
+        for(const [key,label,guide] of [
+          ['noteDrafts','ノート下書き','ノートの「下書きのバックアップ・復元」から保存してください。'],
+          ['progressReports','進捗報告履歴','Driveの進捗報告のバックアップから保存してください。'],
+        ]){
+          const entry=monitoring.coverage[key];
+          coverage.append(text('p',label+'：'+(entry?.count==null?'件数を確認できません':entry.count+'件'+(entry.limited?'以上':''))+'。新版の総合・自動バックアップに含まれます。個別保存も可能です。'+guide));
+        }
+        coverage.append(text('p','ここでの件数は現在の保存対象です。旧バックアップには含まれません。元サービスの全データや認証情報も総合バックアップには含みません。'));
+        monitor.append(coverage);
+      }
       if(monitoring.backup){
         const backup=monitoring.backup;
+        monitor.append(text("p",backup.documentCoverage ? "直近の別保管バックアップ：ノート下書き "+backup.documentCoverage.noteDrafts+"件・進捗報告履歴 "+backup.documentCoverage.progressReports+"件を保存済み" : "直近の別保管バックアップでは、下書き・報告履歴の保存は未確認です。新版の保存成功後に件数を表示します。"));
         monitor.append(text('p',!backup.enabled?'別保管バックアップ：未有効':!backup.configured?'別保管バックアップ：保存先・鍵の設定待ち':(backup.stale || backup.error ? '要確認：' : '')+'別保管バックアップの保存内容時刻 '+time(backup.lastSuccess)+' ／ 最終試行 '+time(backup.lastAttempt)));
         if(backup.error)monitor.append(text('p',backup.error));
+        if(backup.enabled && backup.nextSaveAt)monitor.append(text('p','次回保存予定：'+time(backup.nextSaveAt)+'（Cronや障害により遅れる場合があります）'));
+        if(backup.capacity){
+          const capacity=backup.capacity;
+          monitor.append(text('p','保存前の確認：'+capacity.count+'件'+(capacity.complete?'':'以上')+' ／ 上限 '+backup.maximumObjects+'件 ／ 確認 '+time(capacity.checkedAt)));
+          monitor.append(text('p',capacity.complete?'その時点の空き '+capacity.remaining+'件。保存後・外部での変更はこの件数に含みません。':'一覧が未完了のため、残り枠は確認できません。'));
+          if(capacity.warning)monitor.append(text('p','要確認：バックアップ保存枠が少ないか、全件を確認できません。120件で新規保存を停止します。復旧できるコピーを確保してから保存先を確認してください。自動削除は行いません。'));
+        }else monitor.append(text('p','保存枠：未確認。次回の保存時に件数を確認します。'));
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
         if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
         monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
@@ -154,7 +180,9 @@ async function refreshHealth() {
       for (const item of monitoring.alerts) monitor.append(text("p",`${time(item.createdAt)} · ${item.label} · ${deliveryLabels[item.status] || "要確認"}`));
       if (!monitoring.alerts.length) monitor.append(text("p","保存期間内の検知記録はありません。未監視の管理権限・費用・鍵の利用状況まで安全と確認した表示ではありません。"));
     }
-    el("healthSummary").textContent =
+    el("healthSummary").textContent = result.counts
+      ? `復旧・再確認 ${result.counts.action}項目 ／ 範囲・候補の確認 ${result.counts.coverage}項目 ／ 保留 ${result.counts.deferred}項目。確認 ${time(result.checkedAt)}`
+      :
       "要確認 " +
       result.attentionCount +
       "項目 ／ 保存状態の確認 " +
@@ -162,14 +190,15 @@ async function refreshHealth() {
       "。この操作は外部取得・再送を行いません。";
     el("healthSources").replaceChildren(
       ...result.sources.map((source) => {
-        const row = document.createElement("article");
+        const row = document.createElement("details");
         row.className = "health-row";
+        row.open = source.category === "action";
         row.dataset.state = source.state;
         row.dataset.service = source.service;
         if (source.accountId) row.dataset.accountId = source.accountId;
         row.append(
           text(
-            "h4",
+            "summary",
             source.label +
               (source.test ? "（試験用）" : "") +
               " · " +
@@ -198,6 +227,16 @@ async function refreshHealth() {
         return row;
       }),
     );
+    const sourceRows = [...el("healthSources").children];
+    el("healthSources").replaceChildren();
+    for (const [category, label] of [["action", "復旧・再確認"], ["coverage", "取得範囲・候補の確認"], ["normal", "正常・取得中"], ["deferred", "保留中"], ["test", "試験用"]]) {
+      const rows = sourceRows.filter((_, index) => (result.sources[index].category || "action") === category);
+      if (!rows.length) continue;
+      const group = document.createElement("details");
+      group.open = category === "action";
+      group.append(text("summary", `${label} ${rows.length}項目`), ...rows);
+      el("healthSources").append(group);
+    }
     el("healthPending").replaceChildren(
       ...result.pending.map((item) => {
         const row = document.createElement("article");
@@ -239,7 +278,9 @@ async function refreshHealth() {
     busy = false;
     el("healthRefresh").disabled = false;
     el("healthSources").setAttribute("aria-busy", "false");
-    for (const button of document.querySelectorAll("#healthSources button,#healthPending button")) button.disabled = false;
+    for (const button of document.querySelectorAll("#healthSources button,#healthPending button")) {
+      button.disabled = button.closest('[data-service="slack"][data-state="disconnected"]') !== null;
+    }
   }
 }
 el("healthRefresh").onclick = refreshHealth;

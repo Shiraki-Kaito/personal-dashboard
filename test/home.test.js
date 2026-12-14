@@ -30,7 +30,7 @@ const env = {
 test("番号・氏名付き個人作業の変更をホームから分離し、未確認記録は消さない", async () => {
   const storage = await setup();
   const cache = await storage.get("drive:cache");
-  const personal = {...cache.unreadChanges[0], id:"personal",folder:"Root / 900_白木_個人作業 / notes"};
+  const personal = {...cache.unreadChanges[0], id:"personal",folder:"Root / 900_架空姓_個人作業 / notes"};
   await storage.put("drive:cache", {...cache,unreadChanges:[...cache.unreadChanges,personal]});
   const view = await homeView(env,storage,()=>assert.fail(),false,now);
   assert.deepEqual(view.drive.files.map(file=>file.id),["file"]);

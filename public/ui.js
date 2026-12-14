@@ -1,6 +1,43 @@
+import {renderTaskBoard} from './task-board-ui.js';
+import {taskCategoryOptions} from './task-categories.js';
+// 設定の表示切替だけを担当し、入力値・接続状態は変更しない。
+const settingsTabs = [...document.querySelectorAll("[data-settings-page]")];
+function selectSettingsPage(key) {
+  for (const tab of settingsTabs) {
+    const selected = tab.dataset.settingsPage === key;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  document.querySelector("#settingsDialog .settings-pages").scrollTop = 0;
+  if (key === "automation") document.getElementById("automationSettings").open = true;
+}
+document.addEventListener("dashboard:settings-page", event => {
+  if (settingsTabs.some(tab => tab.dataset.settingsPage === event.detail)) selectSettingsPage(event.detail);
+});
+settingsTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => selectSettingsPage(tab.dataset.settingsPage));
+  tab.addEventListener("keydown", event => {
+    let next;
+    if (["ArrowRight", "ArrowDown"].includes(event.key)) next = (index + 1) % settingsTabs.length;
+    if (["ArrowLeft", "ArrowUp"].includes(event.key)) next = (index - 1 + settingsTabs.length) % settingsTabs.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = settingsTabs.length - 1;
+    if (next === undefined) return;
+    event.preventDefault();
+    selectSettingsPage(settingsTabs[next].dataset.settingsPage);
+    settingsTabs[next].focus();
+  });
+});
+document.getElementById("automationSettings").addEventListener("toggle", () => {
+  if (document.getElementById("automationSettings").open && document.getElementById("settings-page-automation").hidden)
+    selectSettingsPage("automation");
+});
+
 import { sessionFetch as fetch } from "./session-connection.js";
 import { confirmDiscard } from "./confirm.js";
 import { TaskDrafts } from "./task-drafts.js";
+import { filterTasks, taskFacts } from "./task-filters.js";
 const drafts = new TaskDrafts();
 const el = (id) => document.getElementById(id);
 const pollMs = 60000,
@@ -12,6 +49,8 @@ let state = null,
   requestError = null,
   catalogError = null,
   dirty = false,
+  planDirty = false,
+  planRevision = "",
   projectId = null,
   itemId = null;
 const time = (value) =>
@@ -71,56 +110,30 @@ function connection() {
 function renderRows() {
   if (!catalogState) return;
   const query = el("taskSearch").value.trim().toLocaleLowerCase();
-  const items = catalogState.items.filter((item) =>
-    item.title.toLocaleLowerCase().includes(query),
-  );
-  const rows = items.map((item) => {
-    const row = document.createElement("button"),
-      check = document.createElement("span"),
-      body = document.createElement("span"),
-      title = document.createElement("span"),
-      meta = document.createElement("span");
-    row.className = "task-row" + (item.id === itemId ? " selected" : "");
-    row.disabled = !item.editable;
-    row.setAttribute("aria-pressed", String(item.id === itemId));
-    check.className = "task-check";
-    check.setAttribute("aria-hidden", "true");
-    title.className = "task-title";
-    title.textContent = item.title;
-    title.title = item.title;
-    meta.className = "task-meta";
-    meta.textContent = item.archived
-      ? "アーカイブ"
-      : item.id === itemId && state?.remote
-        ? (state.options.find((o) => o.id === state.remote.status)?.name ||
-            "状態未設定") + (state.remote.due ? " · " + state.remote.due : "")
-        : "GitHub Projects";
-    body.append(title, meta);
-    row.append(check, body);
-    if (item.pending) {
-      const tag = document.createElement("span");
-      tag.className = "task-tag pending";
-      tag.textContent = "未同期";
-      row.append(tag);
-    }
-    row.onclick = () => chooseTask(item.id);
-    return row;
+  const options = catalogState.options || [];
+  const items = filterTasks(catalogState.items, {
+    query,
+    scope: el("taskScope").value,
+    status: el("taskStatusFilter").value,
+    sort: el("taskSort").value,
+    options,
+    completedOptions: catalogState.completedOptions,
   });
-  el("tasks").replaceChildren(...rows);
-  if (!rows.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-state";
-    const message = document.createElement("p");
-    message.textContent = query
-      ? "一致するタスクがありません"
-      : "タスクはまだありません";
-    const hint = document.createElement("small");
-    hint.textContent = query
-      ? "検索語を変えてみてください"
-      : "Projectを開いて追加できます";
-    empty.append(message, hint);
-    el("tasks").append(empty);
-  }
+  const filtered =
+    query || el("taskScope").value !== "all" || el("taskStatusFilter").value;
+  const unknown = catalogState.items.filter(
+    (item) => !item.archived && !item.fieldsComplete,
+  ).length;
+  el("taskFilterSummary").textContent =
+    `${items.length} / ${catalogState.items.length}件表示` +
+    (unknown ? ` ／ 状態・期限未確認 ${unknown}件（すべてで確認）` : "") +
+    (itemId && !items.some((item) => item.id === itemId)
+      ? " ／ 選択中の詳細は表示条件の対象外です"
+      : "");
+  renderTaskBoard(el("tasks"), items, {
+    board:catalogState.presentation,options,completedOptions:catalogState.completedOptions,
+    view:el("taskView").value,onOpen:chooseTask,onStatus:quickTaskStatus,onDue:(id,value)=>quickTaskEdit(id,'due',value),onGroup:quickTaskGroup,disabled:busy||catalogBusy,
+  });
 }
 function render(s) {
   state = s;
@@ -175,7 +188,15 @@ function render(s) {
       display(s.remote?.[field]);
   }
   const item = catalogState?.items.find((item) => item.id === itemId);
-  if (item) item.pending = !!s.pending;
+  if (item) {
+    item.pending = !!s.pending;
+    if (s.remote)
+      Object.assign(item, {
+        status: s.remote.status,
+        due: s.remote.due,
+        fieldsComplete: true,
+      });
+  }
   if (catalogState && document.body.dataset.view !== "home")
     el("metricPending").textContent =
       "未同期 " +
@@ -216,6 +237,11 @@ async function call(action, body = {}) {
     if (!response.ok) throw Error(result.error || "再取得してください");
     requestError = null;
     drafts.receive(result, submitted);
+    const listed=catalogState?.items.find(item=>item.id===itemId);
+    if(listed){
+      listed.pending=!!result.pending;
+      if(result.remote)Object.assign(listed,{status:result.remote.status,due:result.remote.due,fieldsComplete:true});
+    }
     render(result);
   } catch (error) {
     requestError = error.message;
@@ -225,6 +251,7 @@ async function call(action, body = {}) {
   } finally {
     busy = false;
     controls();
+    renderRows();
   }
 }
 el("refresh").onclick = async () => {
@@ -245,6 +272,7 @@ for (const [id, field] of [
     dirty = drafts.dirty;
     el("phase").textContent = dirty ? "入力中・未反映" : state.phase;
     controls();
+    renderRows();
   };
   el(id).onclick = () => {
     const input = drafts.submission(field);
@@ -263,11 +291,70 @@ el("discard").onclick = async () => {
   }
 };
 
+function fillTaskPresentation() {
+  planDirty=false;
+  planRevision=catalogState?.presentation?.revision || "";
+  const plan=catalogState?.presentation?.records.find(record=>record.id===itemId);
+  el('taskGroup').replaceChildren(...taskCategoryOptions(plan?.group||'').map(name=>new Option(name||'未分類',name)));
+  el("taskGroup").value=plan?.group||"";
+  el("taskLane").value=plan?.lane||"active";
+  el("taskFocus").checked=plan?.focus||false;
+  el("taskPlanStatus").textContent="";
+}
+async function quickTaskStatus(id,value) {
+  return quickTaskEdit(id,'status',value);
+}
+async function taskApi(action,input){
+  const response=await fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId,...input})});
+  const result=await response.json();if(!response.ok)throw Error(result.error||'保存できませんでした');return result;
+}
+async function quickTaskEdit(id,field,value){
+  if(busy||catalogBusy)return;
+  if(dirty||planDirty){el('taskInlineStatus').textContent='詳細で入力中の変更を保存してから操作してください。';return;}
+  const visible=catalogState.items.find(item=>item.id===id);if(!visible)return;
+  busy=true;controls();renderRows();el('taskInlineStatus').textContent='GitHubの最新状態を確認して保存しています…';
+  try{
+    const fresh=await taskApi('refresh',{itemId:id});
+    if(fresh.error||fresh.pending||!fresh.remote)throw Error('未同期または取得失敗です。詳細から照合してください');
+    if(fresh.remote.status!==visible.status||fresh.remote.due!==visible.due||JSON.stringify(fresh.remote.issue||null)!==JSON.stringify(visible.issue||null))throw Error('GitHub側で変更されています。更新された一覧を確認してから操作してください');
+    const result=await taskApi('edit',{itemId:id,field,value,base:fresh.remote});
+    el('taskInlineStatus').textContent=result.pending||result.error?'まだ保存確認ができていません。詳細から再試行・照合できます。':'保存を確認しました';
+    if(itemId===id)render(result);
+  }catch(error){el('taskInlineStatus').textContent=error.message;}
+  finally{busy=false;controls();await loadCatalog(true);}
+}
+async function quickTaskGroup(id,group){
+  if(busy||catalogBusy)return;
+  if(planDirty){el('taskInlineStatus').textContent='詳細で入力中の分類を保存してから操作してください。';return;}
+  const board=catalogState.presentation,previous=board.records.find(record=>record.id===id)||{id,focus:false,lane:'active'};
+  busy=true;controls();renderRows();el('taskInlineStatus').textContent='案件を保存しています…';
+  try{catalogState=await taskApi('catalog',{presentation:{revision:board.revision,record:{...previous,group}}});el('taskInlineStatus').textContent='案件を保存しました';if(itemId===id)fillTaskPresentation();}
+  catch(error){el('taskInlineStatus').textContent=error.message;}
+  finally{busy=false;controls();renderRows();}
+}
+for(const id of ["taskGroup","taskLane","taskFocus"])el(id).oninput=()=>{planDirty=true;};
+el("taskPlanSave").onclick=async()=>{
+  if(busy||catalogBusy||!itemId)return;
+  busy=true;controls();el("taskPlanSave").disabled=true;
+  try{
+    const response=await fetch("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({projectId,presentation:{revision:planRevision,record:{id:itemId,group:el("taskGroup").value,lane:el("taskLane").value,focus:el("taskFocus").checked}}})});
+    const result=await response.json();if(!response.ok)throw Error(result.error||"分類を保存できませんでした");
+    catalogState=result;planDirty=false;planRevision=result.presentation.revision;el("taskPlanStatus").textContent="表示分類を保存しました";
+  }catch(error){el("taskPlanStatus").textContent=error.message;}
+  finally{busy=false;el("taskPlanSave").disabled=false;controls();renderRows();}
+};
+async function closeTaskDialog(){
+  if(busy||catalogBusy)return;
+  if((dirty||planDirty)&&!(await confirmDiscard("保存していない入力を破棄して閉じます。")))return;
+  drafts.clear();dirty=false;planDirty=false;el("taskDialog").close();
+}
+el("taskClose").onclick=closeTaskDialog;
+el("taskDialog").addEventListener("cancel",event=>{event.preventDefault();closeTaskDialog();});
 async function chooseTask(id) {
   if (
     busy ||
     catalogBusy ||
-    (dirty && !(await confirmDiscard("入力を破棄して別のタスクを表示します。")))
+    ((dirty||planDirty) && !(await confirmDiscard("入力を破棄して別のタスクを表示します。")))
   )
     return;
   itemId = id;
@@ -275,6 +362,8 @@ async function chooseTask(id) {
   state = null;
   dirty = false;
   el("taskEditor").hidden = false;
+  if (!el("taskDialog").open) el("taskDialog").showModal();
+  fillTaskPresentation();
   el("taskDetails").hidden = false;
   el("changes").hidden = true;
   el("title").textContent = "取得中";
@@ -282,8 +371,9 @@ async function chooseTask(id) {
   controls();
   await call("state");
   await call("refresh");
+  return true;
 }
-async function loadCatalog(refresh, autoSelect = true) {
+async function loadCatalog(refresh, autoSelect = false) {
   if (catalogBusy || busy) return;
   catalogBusy = true;
   controls();
@@ -299,6 +389,16 @@ async function loadCatalog(refresh, autoSelect = true) {
     catalogError = null;
     catalogState = data;
     projectId = data.projectId;
+    const statusFilter = el("taskStatusFilter").value;
+    el("taskStatusFilter").replaceChildren(
+      new Option("状態すべて", ""),
+      ...(data.options || []).map((o) => new Option(o.name, o.id)),
+    );
+    el("taskStatusFilter").value = (data.options || []).some(
+      (o) => o.id === statusFilter,
+    )
+      ? statusFilter
+      : "";
     const project = data.projects.find((p) => p.id === projectId);
     el("projectLink").href = project.url;
     el("source").href = project.url;
@@ -335,6 +435,7 @@ async function loadCatalog(refresh, autoSelect = true) {
   } finally {
     catalogBusy = false;
     controls();
+    renderRows();
   }
   if (autoSelect && !itemId) {
     const first = catalogState?.items.find((item) => item.editable);
@@ -355,6 +456,19 @@ async function refreshCurrent() {
 }
 el("refreshList").onclick = refreshCurrent;
 el("taskSearch").oninput = renderRows;
+for (const id of ["taskScope", "taskStatusFilter", "taskSort", "taskView"])
+  el(id).onchange = renderRows;
+function clearTaskFilters() {
+  el("taskSearch").value = "";
+  el("taskScope").value = "all";
+  el("taskStatusFilter").value = "";
+  el("taskSort").value = "source";
+  el("taskView").value = "all";
+}
+el("taskFilterReset").onclick = () => {
+  clearTaskFilters();
+  renderRows();
+};
 el("project").onchange = async () => {
   if (
     dirty &&
@@ -364,6 +478,7 @@ el("project").onchange = async () => {
     return;
   }
   projectId = el("project").value;
+  clearTaskFilters();
   drafts.clear();
   itemId = null;
   state = null;
@@ -379,6 +494,7 @@ el("project").onchange = async () => {
   await loadCatalog(true);
 };
 document.addEventListener("dashboard:refresh", refreshCurrent);
+document.addEventListener('dashboard:quick-created',async()=>{clearTaskFilters();await loadCatalog(true);});
 
 function renderCatalogMetrics() {
   if (!catalogState || document.body.dataset.view === "home") return;
@@ -398,6 +514,7 @@ document.addEventListener("dashboard:open-task", async (event) => {
   drafts.clear();
   dirty = false;
   const target = event.detail;
+  clearTaskFilters();
   document.dispatchEvent(
     new CustomEvent("dashboard:show-panel", { detail: { panel: "tasks" } }),
   );
@@ -422,7 +539,7 @@ document.addEventListener("dashboard:open-task", async (event) => {
   }
 });
 window.addEventListener("beforeunload", (event) => {
-  if (drafts.dirty) {
+  if (drafts.dirty || planDirty) {
     event.preventDefault();
     event.returnValue = "";
   }
@@ -431,7 +548,7 @@ controls();
 await loadCatalog(true);
 setInterval(() => {
   if (
-    !dirty &&
+    !dirty && !planDirty &&
     !document.hidden &&
     document.body.dataset.view !== "home" &&
     !busy &&

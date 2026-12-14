@@ -1,0 +1,23 @@
+# 専用の非公開 personal-dashboard-monitor リポジトリへ配置する。
+name: Independent Cron watchdog
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cron-watchdog
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check production Cron completion
+        env:
+          CRON_WATCHDOG_KEY: ${{ secrets.CRON_WATCHDOG_KEY }}
+        run: node check-cron-watchdog.mjs

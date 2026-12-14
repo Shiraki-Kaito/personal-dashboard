@@ -16,7 +16,9 @@ for entry in objects:
  if any(re.search(rule,data) for rule in rules):failures.append('history blob '+oid)
 batch.stdin.close()
 if batch.wait()!=0:raise RuntimeError('git scan failed')
-for root in ['src','public','security']:
+# Include local tooling, tests and documentation before their first commit too.
+# Private runtime folders (.security-tools, LOCALAPPDATA) are intentionally excluded.
+for root in ['src','public','security','scripts','test','docs']:
  for path in Path(root).rglob('*'):
   if not path.is_file():continue
   data=path.read_bytes();checked+=1

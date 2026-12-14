@@ -630,14 +630,14 @@ test("Docsの表の断片や担当者の見出しを完了実績にせず、明�
         content: [
           p("2026-11-17", null, "HEADING_1"),
           p("進捗報告", 0),
-          p("白木", 1),
+          p("架空姓", 1),
           p("完了", 2),
           p("依頼書を作成完了", 3),
         ],
       },
     },
     source,
-    ["報告者A", "白木"],
+    ["報告者A", "架空姓"],
   );
   assert.equal(alias.facts.length, 1);
   assert.equal(alias.facts[0].personal, true);

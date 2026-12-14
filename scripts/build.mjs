@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { mkdir, copyFile, readFile, writeFile } from "node:fs/promises";
 await mkdir("public/fonts", { recursive: true });
+await copyFile('src/task-categories.js','public/task-categories.js');
 await copyFile(
   "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2",
   "public/fonts/dm-sans-latin.woff2",

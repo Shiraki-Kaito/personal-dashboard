@@ -1,6 +1,6 @@
 import { sessionFetch as fetch } from "./session-connection.js";
 import { confirmAction } from "./confirm.js";
-import { assertBackupEnvelope } from "./backup-format.js?v=groups1";
+import { assertBackupEnvelope } from "./backup-format.js?v=documents4";
 import {encryptBackup,decryptBackup,isEncryptedBackup,maximumEncryptedBytes,maximumPlaintextBytes} from './backup-crypto.js';
 const fileInput = document.getElementById("backupFile"),
   status = document.getElementById("backupStatus"),
@@ -64,7 +64,9 @@ fileInput.onchange = async () => {
       "件（" +
       plan.agendaAccounts +
       "アカウント）。自動登録履歴 " + (plan.automationRecords || 0) + "件。" +
+      (plan.documentCoverage ? "ノート下書き " + plan.noteDrafts + "件・進捗報告履歴 " + plan.progressReports + "件。" : "旧形式のため下書き・進捗報告履歴は含まれません。") +
       (plan.automationConfig ? "自動登録設定は停止状態で復元します。" : "") +
+      "KIT課題 " + (plan.kitAssignments || 0) + "件（再取得まで登録停止）。" +
       (plan.conflicts.length
         ? "保存先に既存データがあるため復元を停止します。"
         : "空の保存先へ復元できます。GitHub・Googleへは自動送信しません。");

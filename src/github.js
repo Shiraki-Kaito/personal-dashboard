@@ -2,7 +2,7 @@ const itemQuery = `query($item:ID!, $cursor:String) {
   viewer { id }
   node(id:$item) { ... on ProjectV2Item {
     id updatedAt isArchived project { id title url owner { ... on User { id } ... on Organization { id } } items(first:1){totalCount} }
-    content { ... on DraftIssue { title } ... on Issue { title url } ... on PullRequest { title url } }
+    content { ... on DraftIssue { title } ... on Issue { id title url state updatedAt } ... on PullRequest { title url } }
     fieldValues(first:100, after:$cursor) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -176,6 +176,7 @@ export function github(config, request) {
           due: null,
           revision: item.updatedAt,
           total: item.project.items.totalCount,
+          ...(item.content?.state ? {issue:{id:item.content.id,url:item.content.url,state:item.content.state,updatedAt:item.content.updatedAt}} : {}),
           ...(settings.options ? { options: settings.options } : {}),
         };
         for (const field of item.fieldValues.nodes) {

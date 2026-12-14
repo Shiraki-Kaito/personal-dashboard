@@ -1,4 +1,5 @@
 import { github } from "./github.js";
+import {lifeTaskApi} from './life-task-sync.js';
 import { synchronize } from "./sync.js";
 
 // 初回登録の状態・期限を段階別に確定し、再起動後も以前の基準値から照合する。
@@ -22,7 +23,7 @@ export async function initializeReviewedFields(
   await storage.put(key, saved);
   const syncKey = "task:" + config.project + ":" + itemId;
   let capture = false;
-  const api = github({ ...config, item: itemId }, request);
+  const api = (await storage.get('life:config'))?.issuePrimary ? lifeTaskApi({...config,item:itemId},request,storage) : github({ ...config, item: itemId }, request);
   const adapter = {
     get: async () => storage.get(syncKey),
     put: async (_, value) => {

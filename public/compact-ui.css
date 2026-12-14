@@ -129,3 +129,116 @@
 #noteTaskLinks { overflow-wrap:anywhere; }
 #noteLinkChoice { width:100%; min-width:0; }
 #noteLinksList .text-button { margin:4px 8px; }
+
+.task-filters { display:flex; flex-wrap:wrap; gap:10px; padding:0 20px; align-items:end; }
+.task-filters label { display:flex; flex-direction:column; gap:4px; flex:1 1 140px; min-width:0; color:var(--muted); font-size:13px; }
+.task-filters select { width:100%; min-width:0; min-height:44px; }
+.task-filters button { min-height:44px; }
+.task-filter-summary { margin:10px 20px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+
+/* スマホでは閉じる操作を上部に、保存操作をスクロール領域の下部に残す。 */
+@media (max-width:900px), (pointer:coarse) {
+  dialog[open] { position:fixed; top:calc(var(--dialog-viewport-top, 0px) + 8px); bottom:auto; margin:0 auto; max-height:calc(var(--dialog-visible-height, 100dvh) - 16px); }
+  dialog .dialog-body { max-height:calc(var(--dialog-visible-height, 100dvh) - 18px); padding:14px; overflow:auto; overscroll-behavior:contain; scroll-padding-block:80px 90px; }
+  dialog .dialog-top { top:-14px; margin-top:-14px; padding-block:12px; gap:8px; }
+  dialog .dialog-top h2 { font-size:1.1rem; margin:0; min-width:0; }
+  dialog .dialog-top .icon-button, dialog .overview-dialog-header .icon-button { flex-shrink:0; min-width:44px; min-height:44px; }
+  dialog input:not([type="checkbox"]):not([type="radio"]), dialog select, dialog textarea, .task-detail input, .task-detail select { font-size:16px; max-width:100%; min-width:0; scroll-margin-block:80px 90px; }
+  dialog :is(.timing-editor-actions,.confirm-actions,.progress-actions) { position:sticky; bottom:-14px; z-index:2; background:#fff; border-top:1px solid var(--border); padding:10px 0 max(10px,env(safe-area-inset-bottom)); display:flex; flex-wrap:nowrap; overflow-x:auto; gap:8px; }
+  dialog :is(.timing-editor-actions,.confirm-actions,.progress-actions) button { flex:0 0 auto; min-height:44px; max-width:min(260px,75vw); white-space:normal; }
+  #accountNameSave { position:sticky; bottom:0; min-height:44px; }
+  .task-filters { padding-inline:14px; }
+  .task-filter-summary { margin-inline:14px; }
+}
+
+/* 設定は目的別の1ページだけ表示。見出しとナビをスクロールから独立させる。 */
+#settingsDialog { width:min(1000px,calc(100vw - 32px)); max-width:1000px; padding:0; }
+#settingsDialog .settings-layout { display:grid; grid-template-columns:200px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); height:min(760px,calc(100dvh - 48px)); max-height:calc(var(--dialog-visible-height,100dvh) - 24px); padding:0; overflow:hidden; }
+#settingsDialog .dialog-top { grid-column:1/-1; position:static; margin:0; padding:20px 24px; border-bottom:1px solid var(--border); background:white; }
+#settingsDialog .dialog-top h2 { margin:0; font-size:1.3rem; }
+#settingsDialog .settings-lead { margin:4px 0 0; color:var(--muted); font-size:.85rem; }
+.settings-nav { padding:16px 12px; background:#f5f7fa; border-right:1px solid var(--border); overflow:auto; display:flex; flex-direction:column; gap:6px; }
+.settings-nav button { text-align:left; display:grid; gap:3px; padding:12px; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--text); min-height:48px; }
+.settings-nav small { color:var(--muted); font-size:.74rem; font-weight:400; }
+.settings-nav button[aria-selected="true"] { background:#fff; border-color:#b8d6cf; color:#126f60; box-shadow:0 2px 6px #173c3010; }
+.settings-nav button:focus-visible { outline:3px solid #238574; outline-offset:1px; }
+.settings-pages { min-width:0; overflow:auto; padding:24px; overscroll-behavior:contain; }
+.settings-pages [role="tabpanel"][hidden] { display:none!important; }
+#settingsDialog .settings-section { padding:0; margin:0 0 24px; border:0; }
+#settingsDialog h3 { margin-top:0; font-size:1.1rem; }
+#settingsDialog p { overflow-wrap:anywhere; }
+#settingsDialog button:not(.icon-button) { min-height:42px; }
+#settingsDialog .settings-pages button { margin:4px 6px 4px 0; }
+#settingsDialog input:not([type="checkbox"]):not([type="file"]),#settingsDialog textarea,#settingsDialog select { width:100%; box-sizing:border-box; }
+#settingsDialog fieldset { border:1px solid var(--border); border-radius:10px; padding:12px; margin:16px 0; min-width:0; }
+#settingsDialog details { border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin:12px 0; }
+#settingsDialog summary { cursor:pointer; font-weight:600; }
+#settingsDialog #automationSettings { border:0; padding:0; margin:0; }
+#settingsDialog #automationKitStatus article { padding:14px 0; border-bottom:1px solid var(--border); }
+#settingsDialog #automationKitStatus article p { margin:4px 0; font-size:.88rem; }
+@media(max-width:640px) {
+ #settingsDialog { width:calc(100vw - 16px); }
+ #settingsDialog .settings-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); height:calc(var(--dialog-visible-height,100dvh) - 24px); }
+ #settingsDialog .dialog-top { padding:14px 16px; }
+ .settings-nav { flex-direction:row; padding:8px; border-right:0; border-bottom:1px solid var(--border); gap:4px; }
+ .settings-nav button { flex:0 0 auto; padding:9px 12px; text-align:center; }
+ .settings-nav small { display:none; }
+ .settings-pages { padding:16px; }
+}
+
+/* 常時表示は状態と主操作に絞り、補足や設定変更は開示して確認する。 */
+#settingsDialog .settings-pages { background:#fafbfc; }
+#settingsDialog .settings-section { background:#fff; border:1px solid #e2e8ec; border-radius:14px; padding:20px; }
+#settingsDialog .settings-page-intro { color:var(--muted); font-size:.88rem; margin:6px 0 18px; }
+#settingsDialog #healthSummary { padding:14px 16px; background:#f0f6f5; border-radius:10px; border-left:3px solid #408d7d; }
+#settingsDialog #healthPending,#settingsDialog #healthJobs { font-size:.88rem; }
+#settingsDialog details { background:#fff; }
+#settingsDialog details[open] > summary { margin-bottom:14px; }
+#settingsDialog summary { min-height:24px; line-height:1.6; }
+#settingsDialog .settings-action-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; padding-top:12px; border-top:1px solid var(--border); }
+#settingsDialog #automationStop,#settingsDialog #automationDisconnect { background:#fff; color:#9b433a; border-color:#e4c5c1; }
+#settingsDialog #automationKitStatus > p { font-size:.84rem; color:var(--muted); }
+#settingsDialog #automationKitStatus article { padding:16px; border:1px solid var(--border); border-radius:10px; margin:10px 0; background:#fafbfc; }
+@media(max-width:640px) {
+ .settings-nav { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); overflow:visible; gap:4px; }
+ .settings-nav button { min-width:0; padding:8px 3px; font-size:.8rem; }
+ .settings-pages { padding:12px; }
+ #settingsDialog .settings-section { padding:14px; border-radius:10px; }
+ #settingsDialog .settings-lead { display:none; }
+ #settingsDialog .dialog-top { padding:10px 14px; }
+}
+/* 普段の追加・案件・期限は一覧で操作し、詳細と復旧はダイアログで確認する。 */
+.task-view-picker { display:flex; align-items:center; gap:12px; margin:12px 0; }
+.task-search-options { margin:8px 0; }
+.task-search-options summary { cursor:pointer; color:var(--muted,#536777); }
+.task-board-section { margin:12px 0; }
+.task-board-section h3,.task-board-section summary { font-size:1rem; margin:0 0 10px; }
+.task-board-section summary { cursor:pointer; padding:12px 0; }
+.task-card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:10px; }
+.task-card { border:1px solid #d9e3eb; border-radius:14px; background:#fff; padding:12px; min-width:0; }
+.task-card-open { width:100%; text-align:left; background:transparent; border:0; padding:0; display:grid; gap:9px; }
+.task-card .task-title { white-space:normal; overflow-wrap:anywhere; font-weight:650; line-height:1.5; }
+.task-card .task-meta { font-size:.82rem; color:#526477; white-space:normal; }
+.task-card-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
+.task-urgent { border-left:4px solid #bc5d42; }
+.task-warning { display:block; color:#9a432d; font-size:.85rem; margin-top:8px; }
+.task-empty { color:#536777; padding:8px 0; }
+.task-dialog .task-detail { border:0; padding:0; margin:8px 0; }
+.task-dialog #taskClose { display:block; margin-left:auto; }
+.task-plan { margin-top:18px; }
+.task-plan label { display:block; margin:12px 0; }
+#tasks { display:block; max-height:none; }
+.task-dialog { width:min(680px,calc(100vw - 32px)); box-sizing:border-box; padding:24px; }
+.task-dialog .task-detail { background:transparent; }
+.task-dialog .edit-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.task-dialog #title { overflow-wrap:anywhere; font-size:20px; line-height:1.5; }
+.task-dialog .task-plan input:not([type="checkbox"]),.task-dialog .task-plan select { width:100%; }
+@media(max-width:600px) { .task-dialog { padding:18px; } .task-dialog .edit-fields { grid-template-columns:1fr; } }
+.quick-task-form {display:grid;grid-template-columns:minmax(180px,1fr) 155px 175px auto;gap:12px;align-items:end;margin:10px 0 4px;padding:16px;background:#f1f7f5;border:1px solid #d8e8e1;border-radius:14px;}
+.quick-task-form label,.task-inline-fields label {display:grid;gap:6px;font-size:.82rem;color:#526477;min-width:0;}
+.quick-task-form input,.quick-task-form select,.task-inline-fields input,.task-inline-fields select {width:100%;min-width:0;box-sizing:border-box;font-size:16px;min-height:42px;}
+.quick-task-form button {min-height:44px;background:#18776a;color:white;border-color:#18776a;white-space:nowrap;}
+.quick-task-message {font-size:.85rem;color:#526477;margin:6px 0;overflow-wrap:anywhere;}
+.quick-task-message:empty {display:none;}
+.task-inline-fields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px;}
+@media(max-width:850px){.quick-task-form {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.quick-task-title {grid-column:1/-1;}.quick-task-form button {grid-column:1/-1;}}

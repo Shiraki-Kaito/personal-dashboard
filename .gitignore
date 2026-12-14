@@ -17,4 +17,5 @@ windows/.packages/
 windows/bin/
 .security-tools/
 audit-local.json
+kit-collector.local.json
 security/asvs-5.0.0.csv

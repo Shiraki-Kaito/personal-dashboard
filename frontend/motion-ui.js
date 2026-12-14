@@ -1,4 +1,7 @@
 import { animate, stagger } from "motion";
+import { navigationFocusId } from "./navigation-focus.js";
+import { installDialogViewport } from "./dialog-viewport.js";
+installDialogViewport(window);
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 function enter(nodes) {
   if (reduced.matches || !nodes.length) return;
@@ -36,7 +39,7 @@ document
   .forEach(
     (button) => (button.onclick = () => button.closest("dialog").close()),
   );
-function showPanel(panel, focusId) {
+function showPanel(panel, focusId, pointerType = "") {
   // 現行版ではインストール未完了のSlackを提供しない。
   if (panel === "slack") return;
   document.body.dataset.view = panel;
@@ -60,9 +63,12 @@ function showPanel(panel, focusId) {
       else nav.removeAttribute("aria-current");
     });
   if (focusId) {
-    const target = document.getElementById(focusId);
-    target.focus();
-    target.scrollIntoView({
+    const target = document.getElementById(navigationFocusId(focusId, {
+      pointerType,
+      finePointer: matchMedia("(hover: hover) and (pointer: fine)").matches,
+    }));
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({
       block: "nearest",
       behavior: reduced.matches ? "instant" : "smooth",
     });
@@ -74,8 +80,8 @@ document.addEventListener("dashboard:show-panel", (event) =>
 );
 document.querySelectorAll("[data-focus]").forEach(
   (button) =>
-    (button.onclick = () => {
-      showPanel(button.dataset.panel, button.dataset.focus);
+    (button.onclick = (event) => {
+      showPanel(button.dataset.panel, button.dataset.focus, event.pointerType);
     }),
 );
 const clock = document.getElementById("dateLabel");

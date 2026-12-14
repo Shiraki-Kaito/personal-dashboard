@@ -16,10 +16,12 @@ export function assertBackupEnvelope(value) {
     "agenda",
     "noteTaskLinks",
     "automation",
+    "documents",
+    "taskPresentation",
   ]);
   if (
     !value ||
-    ![1, 2, 3].includes(value.version) ||
+    ![1, 2, 3, 4].includes(value.version) ||
     typeof value.ownerId !== "string" ||
     !value.scope ||
     !Array.isArray(value.tasks) ||

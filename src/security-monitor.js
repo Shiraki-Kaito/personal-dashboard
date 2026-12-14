@@ -1,4 +1,5 @@
 import { scheduledBackupView } from './scheduled-backup.js';
+import { backupCoverage } from './backup-coverage.js';
 import { recoveryCheckpointView } from './recovery-checkpoint.js';
 import { gmailNotificationStatus, sendGmailNotification } from "./notification-gmail.js";
 // 通知状態はDOの直列処理内で更新する。本文やアカウント識別子を受け取らない。
@@ -14,6 +15,7 @@ const rules = {
   volume: {threshold:300, label:'APIの取得回数が増加しています'},
   server: {threshold:5, label:'サーバーエラーが続いています'},
   scheduled: {threshold:1, label:'定期処理に失敗しました'},
+  backupCapacity: {threshold:1, label:'バックアップの保存枠を確認してください。上限で新規保存が停止します'},
   test: {threshold:1, label:'通知経路の検証です'},
 };
 async function load(storage, now) {
@@ -48,7 +50,7 @@ function configured(env) {
 export async function monitoringView(env,storage,now=Date.now()) {
   const state = await load(storage,now);
   const gmail=await gmailNotificationStatus(env,storage);
-  return {backup:await scheduledBackupView(env,storage,now),recovery:await recoveryCheckpointView(storage,now),configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
+  return {gmailRequired:env.SECURITY_ALERT_PROVIDER==="gmail" && env.SECURITY_ALERTS_ENABLED==="true",coverage:await backupCoverage(storage),backup:await scheduledBackupView(env,storage,now),recovery:await recoveryCheckpointView(storage,now),configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
     limits:'5分で認証拒否20回・取得300回・サーバーエラー5回、定期処理失敗1回。同種通知は24時間に1件（暫定）。'};
 }
 export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=false,send=fetch}={}) {

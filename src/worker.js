@@ -1,7 +1,15 @@
+import {connectLife,disconnectLife,lifeToken,lifeConnectionView} from './life-auth.js';
+import {registrationToken} from './task-token.js';
+import {lifeTaskApi} from './life-task-sync.js';
+import {lifeView,lifeOperation,runLife} from './life.js';
+import {taskBoard} from './task-board.js';
+import { cronWatchdog, trackCron } from './cron-watchdog.js';
+import { manualKit } from "./kit-manual.js";
+import { runRecoveryMaintenance } from './recovery-maintenance.js';
 import { backupDriveConnect, disconnectBackupDrive } from './backup-drive-auth.js';
+import { importKit } from './kit-ingest.js';
 import { createBackupFolder } from './backup-drive.js';
-import { runScheduledBackup, scheduledBackupView, saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
-import { captureRecoveryCheckpoint, recoveryCheckpointView } from './recovery-checkpoint.js';
+import { saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
@@ -109,6 +117,7 @@ const actions = new Set([
   "retry",
   "discard",
   "catalog",
+  "life",
   "drive",
 ]);
 export class Dashboard extends DurableObject {
@@ -121,7 +130,7 @@ export class Dashboard extends DurableObject {
   }
   runScheduled() {
     if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
-    return this.serialize(async () => {
+    return this.serialize(() => trackCron(this.ctx.storage, async () => {
       try {
         await pruneSecurityState(this.ctx.storage);
         await queueMailSync(this.ctx.storage);
@@ -129,6 +138,8 @@ export class Dashboard extends DurableObject {
         await queueAllSlackSync(this.ctx.storage);
         await refreshScheduledNotes(this.ctx.storage);
         await runHourlyDrive(this.env, this.ctx.storage);
+        const lifeRun=await runLife(this.env,this.ctx.storage);
+        if(lifeRun?.run?.error)await recordMonitorSignal(this.ctx.storage,"scheduled");
         const automationRun=await runTaskAutomation(this.env,this.ctx.storage);
         if(automationRun?.error)await recordMonitorSignal(this.ctx.storage,"scheduled");
       } catch (error) {
@@ -137,16 +148,13 @@ export class Dashboard extends DurableObject {
       } finally {
         try {
           try {
-            await captureRecoveryCheckpoint(this.ctx.storage);
-            await runScheduledBackup(this.env, this.ctx.storage);
-            if ((await scheduledBackupView(this.env, this.ctx.storage)).error) await recordMonitorSignal(this.ctx.storage, "scheduled");
-            if ((await recoveryCheckpointView(this.ctx.storage)).error) await recordMonitorSignal(this.ctx.storage, "scheduled");
+            await runRecoveryMaintenance(this.env, this.ctx.storage);
           } catch { await recordMonitorSignal(this.ctx.storage, "scheduled"); }
           await deliverSecurityAlert(this.env, this.ctx.storage);
         }
         finally { await scheduleAlarm(this.ctx.storage); }
       }
-    });
+    }));
   }
   alarm() {
     if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
@@ -217,6 +225,8 @@ export class Dashboard extends DurableObject {
   async handle(request) {
     const { pathname, origin, searchParams } = new URL(request.url);
     const storage = this.ctx.storage;
+    if (pathname === '/api/cron-watchdog') return cronWatchdog(request, this.env, storage);
+    if (pathname === '/api/kit/import') return importKit(request,this.env,storage);
     // 公開するのは一般的なアプリ名・アイコンだけ。個人データや実行用JSは本人認可の後。
     if (request.method === "GET" && ["/manifest.webmanifest", "/icons/dashboard-192.png", "/icons/dashboard-512.png", "/icons/dashboard.svg"].includes(pathname))
       return this.env.ASSETS.fetch(request);
@@ -246,6 +256,10 @@ export class Dashboard extends DurableObject {
     }
     if (request.method === "POST" && request.headers.get("Origin") !== origin)
       return Response.json({ error: "送信元が異なります" }, { status: 403 });
+    if ((request.method === "POST" && pathname === "/auth/life/start") || (request.method === "GET" && pathname === "/auth/life/callback")) {
+      try{return await connectLife(request,this.env,storage,session);}
+      catch{return Response.json({error:"lifeの認可を完了できませんでした。専用OAuth設定・本人・権限を確認して再接続してください"},{status:409});}
+    }
     if ((request.method === "POST" && pathname === "/auth/slack/start") ||
         (request.method === "GET" && pathname === "/auth/slack/callback")) {
       try { return await slackConnect(request, this.env, storage, session); }
@@ -286,6 +300,12 @@ export class Dashboard extends DurableObject {
         "/",
         "/ui.js",
         "/task-drafts.js",
+        "/task-filters.js",
+        "/task-board-ui.js",
+        "/life-ui.js",
+        "/task-quick-ui.js",
+        "/task-categories.js",
+        "/task-presentation.js",
         "/confirm.js",
         "/home-ui.js",
         "/overview-ui.js",
@@ -334,7 +354,7 @@ export class Dashboard extends DurableObject {
     if (!pathname.startsWith("/api/") || !actions.has(action))
       return new Response(null, { status: 404 });
     if (
-      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings", "automation", "security"].includes(action)
+      ["drive", "home", "backup", "agenda", "slack", "notes", "meetings", "automation", "security", "life"].includes(action)
         ? !["GET", "POST"].includes(request.method)
         : request.method !== (["state", "health", "session", "security"].includes(action) ? "GET" : "POST")
     )
@@ -387,6 +407,7 @@ export class Dashboard extends DurableObject {
       if (action === "security") return Response.json({events:((await storage.get("security:audit")) || []).filter(event=>event.at > Date.now()-7*24*60*60*1000),monitoring:await monitoringView(this.env,storage)});
       if(action==='automation') {
         if(request.method==='POST') {
+          if(['kit-preview','kit-register','kit-reconcile'].includes(input.action)) return Response.json(await manualKit(this.env,storage,input,transport((await storage.get('life:config'))?.issuePrimary ? await registrationToken(this.env,storage) : session.token)));
           if(input.action==='connect') {
             const start=await login(new Request(new URL('/auth/login',request.url)),this.env,storage,fetch,'automation');
             if(start.status!==303)return start;
@@ -401,6 +422,11 @@ export class Dashboard extends DurableObject {
           else throw new InputError('自動登録の操作が不正です');
         }
         return Response.json(await automationView(this.env,storage,transport(session.token)));
+      }
+      if(action === "life") {
+        if(request.method==='GET')return Response.json(await lifeView(this.env,storage));
+        if(input.action==='disconnect'){await disconnectLife(storage);return Response.json(await lifeView(this.env,storage));}
+        return Response.json(await lifeOperation(this.env,storage,input));
       }
       if (action === "session") return Response.json({expiresAt:session.expires});
       if (action === "health") return Response.json(await healthView(this.env, storage));
@@ -552,6 +578,8 @@ export class Dashboard extends DurableObject {
             : await driveView(this.env, storage),
         );
       const projects = projectsFrom(this.env.PROJECT_CONFIG);
+      const taskRequest = async () => transport((await lifeConnectionView(this.env,storage)).state==='connected'
+        ? await lifeToken(this.env,storage) : session.token);
       if (action === "abandon")
         return Response.json(await abandonPending(projects, input, storage));
       if (action === "catalog") {
@@ -561,14 +589,18 @@ export class Dashboard extends DurableObject {
           projects[0].project;
         const project = projects.find((p) => p.project === projectId);
         if (!project) throw new InputError("対象Projectが不正です");
+        if (input.presentation && input.refresh) throw new InputError("分類保存と取得は別々に実行してください");
+        const presentation = await taskBoard(storage, projectId, input.presentation);
         const result = await catalog(
           project,
-          transport(session.token),
+          await taskRequest(),
           storage,
           input.refresh === true,
         );
         return Response.json({
           ...result,
+          presentation,
+          completedOptions: project.completed_options,
           items: await Promise.all(
             result.items.map(async (item) => {
               const state = await taskStorage(
@@ -600,7 +632,7 @@ export class Dashboard extends DurableObject {
         action,
         input,
         config,
-        github(config, transport(session.token)),
+        (await storage.get('life:config'))?.issuePrimary ? lifeTaskApi(config, await taskRequest(), storage) : github(config, await taskRequest()),
         taskStorage(storage, config, projects.find((p) => p.item)?.item),
       );
       return Response.json(result);

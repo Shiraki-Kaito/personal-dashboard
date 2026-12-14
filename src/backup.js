@@ -1,3 +1,5 @@
+import {normalizeTaskBoard} from './task-board.js';
+import { createDocumentBackup, documentRestoreEntries } from './backup-documents.js';
 import { createAutomationBackup, automationRestoreEntries } from './automation-backup.js';
 import { normalizeGroupStore } from "./drive-groups.js";
 import { memberEmail } from "./drive-member-identity.js";
@@ -95,11 +97,13 @@ export async function createBackup(env, storage) {
         }
       : null;
   const backup = {
-    version: 3,
+    version: 4,
     ownerId,
     createdAt: new Date().toISOString(),
     scope: target,
     tasks,
+    documents: await createDocumentBackup(storage),
+    taskPresentation: [...(await storage.list({prefix:"task-board:"})).values()].map(normalizeTaskBoard),
     drive,
     driveGroups: (await storage.get("drive:groups"))?.scope === target.drive ? normalizeGroupStore(await storage.get("drive:groups")) : null,
     driveGroupDisplay:(await storage.get("drive:groupDisplay"))?.scope===target.drive ? normalizeGroupDisplay(await storage.get("drive:groupDisplay")) : null,
@@ -135,13 +139,22 @@ function validRemote(remote) {
 async function restoreEntries(env, storage, backup) {
   checkSize(backup);
   if (
-    ![1, 2, 3].includes(backup?.version) ||
+    ![1, 2, 3, 4].includes(backup?.version) ||
     backup.ownerId !== ownerId ||
     JSON.stringify(backup.scope) !== JSON.stringify(scope(env)) ||
     !Array.isArray(backup.tasks)
   )
     throw new InputError("本人・接続先・形式が一致しないバックアップです");
-  const entries = backup.version === 3 ? automationRestoreEntries(backup.automation, backup.scope) : new Map();
+  const entries = backup.version >= 3 ? automationRestoreEntries(backup.automation, backup.scope) : new Map();
+  if (backup.version >= 4) for (const [key,value] of await documentRestoreEntries(backup.documents)) entries.set(key,value);
+  if (backup.taskPresentation !== undefined) {
+    if (!Array.isArray(backup.taskPresentation) || backup.taskPresentation.length > backup.scope.projects.length) throw new InputError("表示設定の範囲が不正です");
+    for (const value of backup.taskPresentation) {
+      const board=normalizeTaskBoard(value),key="task-board:"+board.projectId;
+      if (!backup.scope.projects.some(project=>project.project===board.projectId) || entries.has(key)) throw new InputError("表示設定の対象が不正です");
+      entries.set(key,{...board,revision:crypto.randomUUID()});
+    }
+  }
   if (backup.noteTaskLinks) entries.set("notes:taskLinks", {...normalizeNoteTaskLinks(backup.noteTaskLinks), revision:crypto.randomUUID()});
   for (const task of backup.tasks) {
     if (
@@ -261,8 +274,12 @@ export async function backupPlan(env, storage, backup) {
   );
   return {
     tasks: backup.tasks.length,
+    documentCoverage: backup.version >= 4,
+    noteDrafts: backup.version >= 4 ? backup.documents.noteDrafts.records.length : 0,
+    progressReports: backup.version >= 4 ? backup.documents.progressReports?.records.length || 0 : 0,
     automationRecords: backup.automation?.records.length || 0,
     automationConfig: Boolean(backup.automation?.config),
+    kitAssignments: backup.automation?.kit?.assignments.length || 0,
     noteTaskLinks: backup.noteTaskLinks?.records.length || 0,
     driveFiles: backup.drive?.files.length || 0,
     meetingReports: backup.driveMeetings?.records.length || 0,

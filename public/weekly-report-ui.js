@@ -61,7 +61,7 @@ async function load() {
     );
     el("weeklyMinutes").value =
       weekly.settings?.minutesId || weekly.defaultMinutesId;
-    el("weeklyOwner").value = weekly.settings?.ownerName || "白木";
+    el("weeklyOwner").value = weekly.settings?.ownerName || "";
     if (!el("weeklyEndDate").value)
       el("weeklyEndDate").value = new Date(Date.now() + 9 * 3600000)
         .toISOString()

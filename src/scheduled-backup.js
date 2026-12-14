@@ -13,6 +13,8 @@ const intervalMs = 6 * 60 * 60_000;
 const cronSlotMs = 60 * 60_000;
 const retryMs = 60 * 60_000;
 const maximumObjects = 120;
+// 通常の6時間間隔で約6日分の余裕。手動保存もあるため日数保証には使わない。
+const capacityWarningObjects = 96;
 const maximumBytes = 12 * 1024 * 1024;
 const encoder = new TextEncoder();
 const aad = encoder.encode("personal-dashboard-scheduled-backup:1");
@@ -100,6 +102,7 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
     lastAttempt: state?.lastAttempt ?? null,
     lastSuccess: state?.lastSuccess ?? null,
     lastSuccessTrigger: state?.lastObject?.trigger ?? null,
+    documentCoverage: state?.lastObject?.documentCoverage ?? null,
     nextSaveAt:
       eligibleAt === null
         ? null
@@ -113,6 +116,7 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
       state.lastSuccess > now,
     intervalHours: 6,
     maximumObjects,
+    capacity: state?.capacity ?? null,
   };
 }
 export async function runScheduledBackup(
@@ -165,14 +169,26 @@ export async function runScheduledBackup(
     if (!state.pending) {
       // 既存コピーを勝手に消さない。上限到達時は保存を止めて本人に整理を求める。
       const listed = await bucket.list();
+      if (Array.isArray(listed.objects)) {
+        // 保存前に実際に照合した件数だけを記録する。取得失敗では前回値を保持する。
+        state.capacity = {
+          checkedAt: now,
+          count: listed.objects.length,
+          complete: !listed.truncated,
+          remaining: listed.truncated ? null : Math.max(0, maximumObjects - listed.objects.length),
+          warning: !!listed.truncated || listed.objects.length >= capacityWarningObjects,
+        };
+        await storage.put(stateKey, state);
+      }
       if (
         listed.truncated ||
         !Array.isArray(listed.objects) ||
         listed.objects.length >= maximumObjects
       )
         throw Error("Backup retention review required");
+      const contents = await snapshot(env, storage);
       const ciphertext = await sealScheduledBackup(
-        await snapshot(env, storage),
+        contents,
         env.BACKUP_ENCRYPTION_KEY,
       );
       state.pending = {
@@ -180,6 +196,7 @@ export async function runScheduledBackup(
         scope: bucket.scope,
         digest: await digest(ciphertext),
         capturedAt: now,
+        documentCoverage: contents.version >= 4 ? { version: contents.version, noteDrafts: contents.documents.noteDrafts.records.length, progressReports: contents.documents.progressReports?.records.length || 0 } : null,
         trigger: manual
           ? "manual"
           : initialProbe
@@ -207,6 +224,7 @@ export async function runScheduledBackup(
       lastAttempt: now,
       lastSuccess: state.pending.capturedAt,
       lastObject: state.pending,
+      capacity: state.capacity ?? null,
       error: null,
     });
   } catch {

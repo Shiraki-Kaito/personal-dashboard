@@ -4,7 +4,7 @@
   --faint:#657186; --border:#dfe4eb; --line:#e9edf2;
   --mint:#216e60; --blue:#315eae; --radius:14px;
   font-family:"DM Sans","Yu Gothic UI","Meiryo",sans-serif;
-  font-size:15px;
+  font-size:16px;
 }
 body { background:var(--bg); }
 .sidebar { --text:#202938; --muted:#596579; --faint:#657186; --mint:#216e60; background:#fff; border-right:1px solid var(--border); padding:28px 16px 20px; }
@@ -178,3 +178,53 @@ dialog::backdrop { background:#14213465; backdrop-filter:blur(4px); }
   .overview-line { padding:0 9px; max-height:1.75em; }
 }
 @media(prefers-reduced-motion:reduce) { .overview-tile,.nav-button { transition:none; } }
+
+/* 日常利用の視線順序を統一する。主要情報→入力→補足の順に強弱を付ける。 */
+:root { --muted:#536174; --faint:#5e6c7c; --border:#dbe3e9; }
+.compact-enabled .workspace { gap:18px; }
+.sidebar .nav-button { font-size:15px; }
+.panel-heading h2 { font-size:20px; letter-spacing:-.02em; }
+.panel-heading p { font-size:13px; line-height:1.6; }
+.panel-footer { font-size:13px; padding-block:12px; }
+.overview-line { font-size:15px; line-height:1.65; }
+.overview-hint { color:#536174; }
+.overview-tile-title { font-weight:700; }
+#tasksPanel > .quick-task-form { margin:0 20px 16px; background:#edf5f2; border-color:#cadfd6; }
+#tasksPanel > .task-view-picker { margin:12px 20px; }
+#tasksPanel > .task-search-options { margin:8px 20px 16px; padding:10px 14px; border:1px solid var(--border); border-radius:10px; background:#f8fafb; }
+#tasksPanel > .quick-task-message { margin-inline:20px; }
+#tasksPanel > .task-plan { margin:20px; padding:16px; border-top:1px solid var(--border); color:var(--muted); }
+.task-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.task-card { padding:18px; border-radius:12px; box-shadow:0 2px 5px #18243a04; }
+.task-card .task-title { font-size:16px; font-weight:650; line-height:1.6; }
+.task-card .task-meta { font-size:13px; line-height:1.6; color:#536174; }
+.task-inline-fields { padding-top:14px; border-top:1px solid var(--line); margin-top:14px; gap:12px; }
+.task-inline-fields label { font-size:13px; font-weight:550; }
+.task-card-actions { padding-top:8px; }
+.task-card-actions button { min-height:40px; padding:8px 14px; border:1px solid #d7e4de; border-radius:8px; background:#f2f7f4; color:#205f52; }
+.task-board-section > summary { padding:14px 16px; border:1px solid var(--border); border-radius:10px; background:#f5f7f9; color:#344457; font-weight:600; }
+.task-board-section[open] > summary { margin-bottom:14px; }
+.suggestion-title { font-size:17px; font-weight:650; line-height:1.65; }
+.suggestion-card { margin-bottom:14px; }
+.calendar-event h3,.group-card-top h3,.file-title { font-size:16px; }
+.calendar-event { margin-bottom:12px; }
+.group-block .group-next { font-size:15px; }
+.group-block .group-meta { font-size:13px; }
+.notes-reader { max-width:80ch; margin-inline:auto; font-size:16px; }
+.button,.save-button { min-height:42px; font-size:14px; }
+input:not([type="checkbox"]):not([type="radio"]),select,textarea { font-size:16px; }
+@media(max-width:900px) {
+  .sidebar .nav-button { font-size:12px; }
+  .task-card-grid { grid-template-columns:1fr; }
+  .task-card { padding:16px; }
+  .overview-line { font-size:14px; }
+  #tasksPanel > .quick-task-form { margin-inline:14px; padding:14px; }
+  #tasksPanel > .task-view-picker,#tasksPanel > .task-search-options,#tasksPanel > .task-plan { margin-inline:14px; }
+}
+@media(min-width:901px) {
+  .compact-enabled[data-view="home"] #homeOverview { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:600px) {
+  #homeOverview .overview-line { font-size:13px; }
+  #homeOverview .overview-tile-title { font-size:15px; }
+}

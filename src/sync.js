@@ -2,7 +2,8 @@ import { RemoteError } from "./github.js";
 export class InputError extends Error {}
 export function same(a, b) {
   return (
-    !!a && !!b && ["revision", "status", "due"].every((k) => a[k] === b[k])
+    !!a && !!b && ["revision", "status", "due"].every((k) => a[k] === b[k]) &&
+    JSON.stringify(a.issue || null) === JSON.stringify(b.issue || null)
   );
 }
 function validDate(value) {
@@ -74,6 +75,7 @@ export async function synchronize(action, input, config, api, storage) {
       const p = state.pending;
       if (!p) state.phase = "取得成功";
       else if (state.remote[p.field] === p.value) {
+        if (api.finish && (!api.needsFinish || api.needsFinish(p,state.remote))) { await api.finish(p, state.remote); await read(); if(state.remote[p.field]!==p.value || (api.isApplied && !api.isApplied(p,state.remote)))throw new RemoteError('照合中に状態が変更されました'); }
         state.pending = null;
         state.phase = "GitHubで希望値を確認";
       } else if (!same(p.base, state.remote)) state.phase = "競合・上書き停止";
@@ -83,6 +85,7 @@ export async function synchronize(action, input, config, api, storage) {
         await api.write(p.field, p.value);
         await read();
         if (state.remote[p.field] === p.value) {
+          if (api.finish && (!api.needsFinish || api.needsFinish(p,state.remote))) { await api.finish(p, state.remote); await read(); if(state.remote[p.field]!==p.value || (api.isApplied && !api.isApplied(p,state.remote)))throw new RemoteError('照合中に状態が変更されました'); }
           state.phase = "反映確認済み";
           state.pending = null;
         } else state.phase = "照合不一致・上書き停止";

@@ -1,4 +1,5 @@
 import { InputError } from "./sync.js";
+import { validateKitEnvelope, kitSnapshotUsable } from "./kit-schema.js";
 import { validReporterAliases } from "./automation-names.js";
 import {
   reviewPrefix,
@@ -16,8 +17,10 @@ const configFields = [
   "reporter",
   "reporterAliases",
   "driveScope",
+  "kitEnabled",
 ];
 const recordFields = [
+  "destination",
   "project",
   "candidateId",
   "operationId",
@@ -51,6 +54,7 @@ export async function createAutomationBackup(storage, scope) {
     throw new InputError("自動登録履歴がバックアップ上限1000件を超えています");
   const backup = {
     config: config ? pick(config, configFields) : null,
+    kit: (await storage.get("kit:state"))?.cache || null,
     records: [...records.values()].map((record) => pick(record, recordFields)),
     reviews: [
       ...(
@@ -82,6 +86,15 @@ export function automationRestoreEntries(value, scope) {
   )
     invalid();
   const entries = new Map();
+  if (value.kit != null) {
+    validateKitEnvelope(value.kit);
+    if (!kitSnapshotUsable(value.kit)) invalid();
+    entries.set("kit:state", {
+      source: value.kit.source,
+      cache: value.kit,
+      restored: true,
+    });
+  }
   const projectExists = (project) =>
     identifier(project) &&
     scope.projects.some((item) => item.project === project);
@@ -134,6 +147,7 @@ export function automationRestoreEntries(value, scope) {
     const config = value.config;
     if (
       !config ||
+      ![undefined, true, false].includes(config.kitEnabled) ||
       !projectExists(config.project) ||
       !uniqueIds(config.accountIds, 20) ||
       !uniqueIds(config.sourceIds, 3) ||
@@ -149,12 +163,14 @@ export function automationRestoreEntries(value, scope) {
     entries.set("automation:config", {
       ...pick(config, configFields),
       enabled: false,
+      kitEnabled: false,
       revision: crypto.randomUUID(),
     });
   }
   for (const record of value.records) {
     if (
       !record ||
+      ![undefined,'project','life'].includes(record.destination) ||
       !projectExists(record.project) ||
       typeof record.candidateId !== "string" ||
       !/^[a-f0-9]{64}$/.test(record.candidateId) ||

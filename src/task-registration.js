@@ -5,7 +5,7 @@ const listQuery = `query($project:ID!,$cursor:String) {
     id public owner { ... on User { id } }
     items(first:100,after:$cursor) {
       totalCount pageInfo { hasNextPage endCursor }
-      nodes { id isArchived content { ... on DraftIssue { title body } } }
+      nodes { id isArchived content { __typename ... on DraftIssue { id title body } ... on Issue { id title body url state updatedAt } } }
     }
   } }
 }`;
@@ -68,8 +68,17 @@ export async function candidateDigest(value) {
 export function registrationBody(candidate, operationId) {
   const quote = (text) =>
     text.replace(/[\\`*_{}\[\]<>!#]/g, "\\$&").replaceAll("@", "@\u200b");
+  if(candidate.kind==='manual')return [
+    '本人がダッシュボードから追加したタスクです。',
+    '登録時の案件: '+quote(candidate.group),
+    '登録時の期限: '+(candidate.due || 'なし'),
+    '現在の期限・状態はProject「タスク」で管理します。案件の表示分類はダッシュボードで変更できます。',
+    `<!-- personal-dashboard-source:${candidate.id} -->`,
+    `<!-- personal-dashboard-task:${operationId} -->`,
+  ].join('\n\n');
   return [
     "ダッシュボードが元情報から抽出した対応事項です。",
+    ...(candidate.kind==='kit' ? [`提出締切（時刻付き）: ${candidate.deadlineAt || '未確定'} / Asia/Tokyo。Projectの日付欄とは区別してください。`] : []),
     candidate.due
       ? "期限: " + candidate.due
       : candidate.humanConfirmed
@@ -92,6 +101,7 @@ export async function registerCandidate(
   candidate,
   request,
   now = Date.now(),
+  {destination = 'project'} = {},
 ) {
   const key = "automation:registration:" + project + ":" + candidate.id;
   let record = await storage.get(key);
@@ -168,6 +178,7 @@ export async function registerCandidate(
   const operationId = crypto.randomUUID();
   record = {
     operationId,
+    destination,
     candidateId: candidate.id,
     project,
     title: candidate.title,

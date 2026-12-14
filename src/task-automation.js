@@ -1,4 +1,7 @@
 import { InputError } from "./sync.js";
+import {registrationToken} from './task-token.js';
+import {registerTaskCandidate} from './life-migration.js';
+import { kitView } from "./kit-ingest.js";
 import { validReporterAliases } from "./automation-names.js";
 import { projectsFrom, catalog } from "./catalog.js";
 import { transport, projectSettings } from "./github.js";
@@ -8,12 +11,11 @@ import {
   saveCandidateReview,
 } from "./automation-review.js";
 import { initializeReviewedFields } from "./automation-fields.js";
-import { automationToken, connectionView } from "./automation-connection.js";
+import { connectionView } from "./automation-connection.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { reportSourceCatalog } from "./progress-sources.js";
 import { collectTaskCandidates } from "./task-sources.js";
 import {
-  registerCandidate,
   registrationInventory,
   registrationBody,
 } from "./task-registration.js";
@@ -56,7 +58,7 @@ export async function continueAutomationScan(
   };
   await storage.put("automation:run", updated);
   try {
-    await automationToken(env, storage, now, send);
+    await registrationToken(env, storage, now, send);
     const result = await collect(env, storage, config, now);
     updated.progress = result.progress || null;
     updated.diagnostics = result.diagnostics || [];
@@ -151,6 +153,7 @@ export async function automationView(env, storage, request = null) {
     );
   return {
     connection: await connectionView(storage),
+    kit: await kitView(env, storage),
     history: (await storage.get("automation:history")) || [],
     savedReviews: [
       ...(
@@ -209,8 +212,11 @@ export async function saveAutomationReview(env, storage, input, request) {
 export async function saveAutomation(env, storage, input, request) {
   const view = await automationView(env, storage);
   const value = input.config;
+  const lifeConfig = await storage.get('life:config');
+  if(lifeConfig?.issuePrimary && value?.project !== lifeConfig.projectId)throw new InputError('lifeの登録先Projectは変更できません');
   if (
     !value ||
+    ![undefined, true, false].includes(value.kitEnabled) ||
     typeof value.enabled !== "boolean" ||
     value.revision !== view.config.revision ||
     !view.projects.some((project) => project.project === value.project) ||
@@ -235,6 +241,7 @@ export async function saveAutomation(env, storage, input, request) {
       !value.reporter.trim()) ||
     (!value.sourceIds.length &&
       !value.accountIds.length &&
+      !value.kitEnabled &&
       value.driveMode !== "all")
   )
     throw new InputError(
@@ -245,6 +252,7 @@ export async function saveAutomation(env, storage, input, request) {
   await storage.put(configKey, {
     project: value.project,
     enabled: value.enabled,
+    kitEnabled: value.kitEnabled === true,
     accountIds: value.accountIds,
     sourceIds: value.driveMode === "all" ? [] : value.sourceIds,
     driveMode: value.driveMode || "selected",
@@ -303,7 +311,9 @@ export async function runTaskAutomation(
     fieldsCompleted: 0,
   };
   try {
-    const token = await automationToken(env, storage, now, send);
+    const token = await registrationToken(env, storage, now, send);
+    const lifeConfig = await storage.get('life:config');
+    if(lifeConfig?.issuePrimary && lifeConfig.projectId !== config.project)throw new InputError('lifeと自動登録先Projectが一致しません');
     const configProject = projectsFrom(env.PROJECT_CONFIG).find(
       (item) => item.project === config.project && item.mode === "production",
     );
@@ -372,7 +382,7 @@ export async function runTaskAutomation(
         "automation:registration:" + config.project + ":" + candidate.id,
       );
       if (candidate.excluded && !existing) phase = "excluded";
-      else if (existing?.phase === "confirmed") {
+      else if (existing?.phase === "confirmed" && !(existing.destination === 'life' && !existing.issueUrl)) {
         phase =
           existing.title === candidate.title &&
           existing.body === registrationBody(candidate, existing.operationId)
@@ -380,7 +390,7 @@ export async function runTaskAutomation(
             : "source-changed";
         itemId = existing.itemId;
       } else if (
-        (candidate.ready || existing) &&
+        ((candidate.ready && !candidate.registrationBlocked) || existing) &&
         processed < maximumRegistrations
       ) {
         if (!existing && entries.size + processed >= maximumRecords) {
@@ -390,9 +400,9 @@ export async function runTaskAutomation(
         }
         if (existing) stats.retriesAttempted++;
         else stats.registrationsAttempted++;
-        const registered = await registerCandidate(
+        const registered = await registerTaskCandidate(
           storage,
-          config.project,
+          configProject,
           candidate,
           api,
           now,
@@ -402,8 +412,9 @@ export async function runTaskAutomation(
         itemId = registered.itemId || null;
         processed++;
       } else if (candidate.ready) phase = "queued";
+      const lifeRegistration = await storage.get('automation:registration:' + config.project + ':' + candidate.id);
       if (
-        candidate.humanConfirmed &&
+        (candidate.humanConfirmed || lifeRegistration?.destination === 'life') &&
         phase === "confirmed" &&
         itemId &&
         (
@@ -417,7 +428,7 @@ export async function runTaskAutomation(
             ? await initializeReviewedFields(
                 storage,
                 configProject,
-                candidate,
+                {...candidate,status:candidate.status ?? null,due:candidate.due ?? null},
                 itemId,
                 api,
               )
@@ -454,11 +465,11 @@ export async function runTaskAutomation(
       const decision = await storage.get(
         reviewKey(config.project, job.candidate.id),
       );
-      if (
+      if (job.candidate.humanConfirmed && (
         decision?.decision !== "accept" ||
         decision.revision !== job.candidate.reviewRevision ||
         decision.configRevision !== config.revision
-      )
+      ))
         continue;
       const outcome = await initializeReviewedFields(
         storage,
@@ -486,9 +497,9 @@ export async function runTaskAutomation(
     for (const record of orphanRecords) {
       if (processed >= maximumRegistrations) break;
       stats.retriesAttempted++;
-      const registered = await registerCandidate(
+      const registered = await registerTaskCandidate(
         storage,
-        config.project,
+        configProject,
         { id: record.candidateId },
         api,
         now,

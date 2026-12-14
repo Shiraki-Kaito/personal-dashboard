@@ -1,4 +1,5 @@
 import { scanAutomationDrive } from "./automation-drive-scan.js";
+import { kitTaskCandidates } from './kit-sources.js';
 import { reporterNames } from "./automation-names.js";
 import { agendaHome } from "./agenda-home.js";
 import {
@@ -247,6 +248,7 @@ export async function collectTaskCandidates(
     candidates: [
       ...(await mailTaskCandidates(home, config.accountIds, now)),
       ...drive,
+      ...(await kitTaskCandidates(env,storage,config.kitEnabled,now)),
     ],
     diagnostics: scan?.diagnostics || [],
     progress: scan?.progress || null,

@@ -26,6 +26,14 @@ export async function candidateVersion(candidate) {
 export async function reviewCandidate(candidate, review, config) {
   const version = await candidateVersion(candidate);
   if (!review) return { ...candidate, version, reviewRevision: null };
+  if (candidate.registrationBlocked)
+    return {
+      ...candidate,
+      version,
+      ready: false,
+      reviewRevision: review.revision,
+      reviewChanged: true,
+    };
   const current =
     review.version === version && review.configRevision === config.revision;
   if (!current)
@@ -81,6 +89,10 @@ export async function saveCandidateReview(
   );
   // originalCandidateを保持し、確認後の表示タイトルを次の根拠として再利用しない。
   const original = candidate?.originalCandidate || candidate;
+  if (input.decision === "accept" && original?.registrationBlocked)
+    throw new InputError(
+      "KITの識別・取得状態を検証するまで登録確認は保存できません",
+    );
   if (
     !original ||
     run.configRevision !== config.revision ||

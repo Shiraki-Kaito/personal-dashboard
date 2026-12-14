@@ -1,16 +1,16 @@
 import { ownerId } from "./github.js";
 import { InputError } from "./sync.js";
 
-const key = "automation:connection";
+const defaultPolicy = {key:"automation:connection",scope:"project"};
 const refreshMarginMs = 10 * 60_000;
 const reconnectMessage = "自動登録用GitHub接続を再認可してください";
 
-function validGrant(grant) {
+function validGrant(grant, policy) {
   const scopes = new Set(String(grant.scope || "").split(/[ ,]+/));
   return (
-    scopes.has("project") &&
+    scopes.has(policy.scope) &&
     [...scopes].every((scope) =>
-      ["project", "offline_access"].includes(scope),
+      [policy.scope, "project", "offline_access"].includes(scope),
     ) &&
     typeof grant.access_token === "string" &&
     grant.access_token.length > 0 &&
@@ -25,7 +25,8 @@ function validGrant(grant) {
   );
 }
 
-export async function connectionView(storage) {
+export async function connectionView(storage, policy = defaultPolicy) {
+  const key = policy.key;
   const value = await storage.get(key);
   return value
     ? {
@@ -41,6 +42,7 @@ export async function connectionView(storage) {
 }
 
 export async function disconnectAutomation(storage) {
+  const key = defaultPolicy.key;
   // 待機中の認可も失効させ、遅れて戻ったコールバックによる再接続を防ぐ。
   await storage.delete(key);
   const flow = await storage.get("auth:flow");
@@ -53,8 +55,10 @@ export async function storeAutomationGrant(
   grant,
   send = fetch,
   now = Date.now(),
+  policy = defaultPolicy,
 ) {
-  if (!validGrant(grant))
+  const key = policy.key;
+  if (!validGrant(grant, policy))
     throw new InputError(reconnectMessage + "（期限付きトークンが必要です）");
   const response = await send("https://api.github.com/user", {
     headers: {
@@ -85,7 +89,9 @@ export async function automationToken(
   storage,
   now = Date.now(),
   send = fetch,
+  policy = defaultPolicy,
 ) {
+  const key = policy.key;
   let value = await storage.get(key);
   if (
     !value ||
@@ -123,6 +129,7 @@ export async function automationToken(
         await response.json(),
         send,
         now,
+        policy,
       );
       const refreshed = await storage.get(key);
       value = {

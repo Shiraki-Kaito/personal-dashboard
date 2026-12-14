@@ -20,6 +20,70 @@ function text(tag, value) {
   node.textContent = value;
   return node;
 }
+function renderKitPreview(preview) {
+  if (!preview) return [];
+  const summary = text("p", `未登録候補 ${preview.candidates.length}件 · 登録済み ${preview.registered?.length || 0}件 · 登録結果の確認待ち ${preview.recovery?.length || 0}件 · 要確認 ${preview.review.length}件 · 提出済み ${preview.excluded.submitted}件 · 期限切れ ${preview.excluded.expired}件 · ID保留 ${preview.held + preview.excluded.identity}件 · 状態不明 ${preview.excluded.unknown}件`);
+  const note = text("p", "候補ごとに内容を確認して1件だけ登録できます。一括登録の設定は変わりません。提出済み・期限切れ・ID保留は候補から除外しています。");
+  const date = (value) => value ? new Date(value).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) + "（日本時間）" : "未確定";
+  const group = (label, rows) => {
+    const details = document.createElement("details");
+    details.append(text("summary", `${label} ${rows.length}件`));
+    for (const row of rows) {
+      const card = document.createElement("article");
+      card.append(text("strong", row.title), text("p", row.course), text("p", "提出受付終了：" + date(row.deadline)));
+      if (row.reason) card.append(text("p", row.reason));
+      if (row.outsideScope) card.append(text("p", "現在の取得範囲外です。期限・タイトルは登録時の記録で、現在の提出状況は未確認です。自動完了・削除はしません。"));
+      if (row.checkedAt) card.append(text("small", "最終照合：" + date(row.checkedAt)));
+      if (row.registrationPhase) card.append(text("p", row.registrationPhase === "confirmed" ? "前回の照合：登録済み" : "以前の登録結果は要確認です"));
+      if (!row.reason) {
+        const button = text("button", row.registrationPhase ? "GitHubの登録結果だけ再照合" : "この1件の登録内容を確認");
+        button.type = "button";
+        const status = text("p", "");
+        button.onclick = () => confirmKitItem(row, button, status);
+        card.append(button, status);
+      }
+      details.append(card);
+    }
+    if (!rows.length) details.append(text("p", "該当する課題はありません。"));
+    return details;
+  };
+  return [summary, note, ...(preview.historyLimited ? [text("p", "登録履歴は先頭1000件です。全件表示ではありません。保存記録は削除していません。")] : []), text("small", "判定時刻：" + date(preview.evaluatedAt)),
+    group("未登録候補（締切が近い順）", preview.candidates),
+    group("登録結果の確認待ち", preview.recovery || []), group("登録済み（前回の照合結果）", preview.registered || []), group("締切・取得状況の確認待ち", preview.review)];
+}
+async function confirmKitItem(row, button, status) {
+  if (busy) return;
+  busy = true;
+  button.disabled = true;
+  const call = async (body) => {
+    const response = await fetch("/api/automation", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "操作に失敗しました");
+    return result;
+  };
+  try {
+    if (row.registrationPhase) {
+      const result = await call({ action: "kit-reconcile", id: row.id });
+      row.registrationPhase = result.phase;
+      status.textContent = result.message;
+      return;
+    }
+    const plan = await call({ action: "kit-preview", key: row.key });
+    const approved = await confirmAction(
+      `登録先：${plan.project}\n${plan.title}\n\n${plan.body}\n\nこの1件だけを登録・照合します。`,
+      "この1件を登録・照合",
+    );
+    if (approved) status.textContent = (await call({ action: "kit-register", token: plan.token })).message;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy = false;
+    button.disabled = false;
+  }
+}
 function choices(id, items, selected) {
   el(id).replaceChildren(
     ...items.map((item) => {
@@ -251,6 +315,27 @@ function render(result) {
   el("automationDriveMode").value = config.driveMode || "selected";
   el("automationSources").parentElement.hidden = config.driveMode === "all";
   el("automationEnabled").checked = config.enabled;
+  el("automationKitEnabled").checked = config.kitEnabled === true;
+  const kit = view.kit || {};
+  el("automationKitStatus").replaceChildren(
+    text(
+      "p",
+      `${kit.configured ? "取込設定済み" : "外部取込は未設定"} · ${kit.identityVerified ? "無人登録の識別設定済み" : "無人登録の識別設定は未有効"} · ${kit.stale ? "古い情報または未取得" : "保存情報あり"} · IDなし ${kit.unknownIdentity || 0}件`,
+    ),
+    text(
+      "p",
+      `最終試行：${kit.last?.collectedAt || "なし"} / 結果：${kit.last?.outcome || "未取得"} / 障害：${kit.last?.errorCode || "なし"} / 最終利用可能取得：${kit.lastSuccess || "なし"}。直近の受信 ${kit.last?.count || 0}件（IDなし ${kit.last?.unknownIdentity || 0}件）。通信・ページ欠落による部分取得は保存済み一覧を置き換えません。ID未確定だけが残る場合は、読取完了を確認できた課題のみ更新します。`,
+    ),
+    text(
+      "p",
+      `提出期間の検索範囲：${kit.range ? kit.range.from + " ～ " + kit.range.to : "未設定"}。範囲外の消失を完了扱いにはしません。`,
+    ),
+    text(
+      "p",
+      `ID確認待ち ${kit.unresolvedIdentityCount || 0}件。${kit.verifiedSubset ? "確認済みの課題だけを利用中です。保留項目は登録しません。" : ""}`,
+    ),
+      ...renderKitPreview(kit.preview),
+    );
   choices("automationAccounts", view.accounts, config.accountIds);
   choices("automationSources", view.sources, config.sourceIds);
   const connection = view.connection;
@@ -339,6 +424,10 @@ function render(result) {
       : []),
     ...candidateGroups(run?.candidates || [], config),
   );
+  const resultNodes = [...el("automationResults").children];
+  const detail = document.createElement("details");
+  detail.append(text("summary", "取得範囲・資料別の確認事項・実行履歴"), ...resultNodes.slice(1, -1));
+  el("automationResults").replaceChildren(resultNodes[0], resultNodes.at(-1), detail);
 }
 function executionHistory(history) {
   const details = document.createElement("details");
@@ -382,6 +471,10 @@ function candidateGroups(items, config) {
       text("p", (phases[item.phase] || item.phase) + " · " + item.reason),
     );
     if (item.due) row.append(text("p", "期限 " + item.due));
+    if (item.kind === "kit")
+      row.append(
+        text("p", `提出締切：${item.deadlineAt || "未確定"}（Asia/Tokyo）`),
+      );
     if (item.sourceName || item.observedDate)
       row.append(
         text(
@@ -421,7 +514,53 @@ function candidateGroups(items, config) {
     if (item.phase === "excluded") excluded.append(row);
     else active.push(row);
   }
-  return [...active, ...(ignored.length ? [excluded] : [])];
+  const container = document.createElement("div");
+  container.className = "automation-candidates";
+  const search = document.createElement("input");
+  search.type = "search";
+  search.placeholder = "タスク名・資料名で絞り込み";
+  search.setAttribute("aria-label", "自動タスク候補を検索");
+  const count = text("p", "");
+  count.setAttribute("role", "status");
+  const pending = document.createElement("details");
+  const saved = document.createElement("details");
+  const registered = document.createElement("details");
+  const groups = [pending, registered, saved, excluded];
+  const names = ["確認が必要", "登録済み・登録結果の確認", "本人確認済み・次回処理待ち", "対応不要として保存"];
+  const ignoredRows = [...excluded.querySelectorAll(":scope > article")];
+  for (let i = 0; i < groups.length; i++) groups[i].replaceChildren(text("summary", names[i]));
+  for (let i = 0, activeIndex = 0; i < items.length; i++) {
+    const item = items[i];
+    // 対応不要も検索できるよう同じ分類内で管理する。
+    if (item.phase === "excluded") continue;
+    const row = active[activeIndex++];
+    const group = item.itemId || ["confirmed", "unknown", "conflict", "source-changed", "fields-pending"].includes(item.phase)
+      ? registered : item.humanConfirmed && !item.reviewChanged ? saved : pending;
+    group.append(row);
+  }
+  // 元の対応不要行はreplaceChildrenで消さず、構築時に保持する。
+  for (const row of ignoredRows) excluded.append(row);
+  const filter = () => {
+    const term = search.value.normalize("NFKC").toLocaleLowerCase().trim();
+    let shown = 0;
+    groups.forEach((group, index) => {
+      const rows = [...group.querySelectorAll(":scope > article")];
+      let visible = 0;
+      for (const row of rows) {
+        row.hidden = !!term && !row.textContent.normalize("NFKC").toLocaleLowerCase().includes(term);
+        if (!row.hidden) visible++;
+      }
+      group.firstElementChild.textContent = `${names[index]} ${visible}件`;
+      group.hidden = visible === 0;
+      if (term && visible) group.open = true;
+      shown += visible;
+    });
+    count.textContent = `${shown} / ${items.length}件。保存した判断は次回取得にも使います。元情報の変更時は再確認します。`;
+  };
+  search.addEventListener("input", filter);
+  container.append(search, count, ...groups);
+  filter();
+  return [container];
 }
 async function update(body) {
   if (busy) return;
@@ -481,6 +620,7 @@ el("automationForm").onsubmit = async (event) => {
   const config = {
     ...view.config,
     enabled: el("automationEnabled").checked,
+    kitEnabled: el("automationKitEnabled").checked,
     project: el("automationProject").value,
     reporter: el("automationReporter").value,
     reporterAliases: el("automationReporterAliases")
@@ -497,7 +637,7 @@ el("automationForm").onsubmit = async (event) => {
   if (
     config.enabled &&
     !(await confirmAction(
-      "選択したメール・Drive資料の対応事項と根拠の抜粋を、GitHubの非公開Projectへ自動登録します。取得対象・登録先を確認しましたか？",
+      "選択したメール・Drive資料・KIT課題の対応事項と根拠を、GitHubの非公開Projectへ自動登録します。取得対象・登録先を確認しましたか？",
       "自動登録を有効にする",
     ))
   )
@@ -505,6 +645,7 @@ el("automationForm").onsubmit = async (event) => {
   await update({ action: "configure", config });
 };
 el("automationRun").onclick = () => update({ action: "run" });
+el("automationRefresh").onclick = () => update();
 el("automationStop").onclick = () => update({ action: "stop" });
 el("automationSettings").addEventListener("toggle", () => {
   if (el("automationSettings").open) update();

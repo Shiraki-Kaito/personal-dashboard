@@ -1,14 +1,19 @@
 // 実バックアップを外部通信のない独立SQLiteへ復元する。鍵は標準入力限定。
 import "./check-runtime.mjs";
-import { open, mkdir, writeFile } from "node:fs/promises";
+import { open, mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { build } from "esbuild";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { openScheduledBackup } from "../src/scheduled-backup.js";
 const source = `
-import {DurableObject} from 'cloudflare:workers';
+import worker,{Dashboard} from './src/worker.js';
 import {backupPlan,restoreBackup} from './src/backup.js';
-export class OfflineRecovery extends DurableObject {
+import {noteDrafts} from './src/note-drafts.js';
+import {previewProgressRestore,restoreProgressReports,exportProgressReports} from './src/progress-reports.js';
+export class OfflineRecovery extends Dashboard {
+ // 検証用バンドルにだけ存在する。実Workerへ復元RPCや認証迂回を追加しない。
+ alarm(){} // ローカルでも外部処理を起動させない。
+ runScheduled(){throw Error('Offline scheduled execution prohibited');}
  async restore(serialized){
   const backup=JSON.parse(serialized);
   if((await this.ctx.storage.list()).size)throw Error('Destination is not empty');
@@ -18,7 +23,30 @@ export class OfflineRecovery extends DurableObject {
   await this.ctx.storage.put('agenda:accounts',(backup.agenda||[]).map(item=>item.account));
   const plan=await backupPlan(env,this.ctx.storage,backup);
   const result=await restoreBackup(env,this.ctx.storage,backup,plan.checksum);
-  return JSON.stringify({restored:result.restored,driveFiles:plan.driveFiles,agendaMessages:plan.agendaMessages,agendaAccounts:plan.agendaAccounts,automationRecords:plan.automationRecords});
+  let documentsMatched=null;
+  if(backup.version>=4){
+   const notes=await noteDrafts(this.ctx.storage,{action:'draftExport'});
+   const canonical=records=>JSON.stringify(records.map(({revision,...record})=>record).sort((a,b)=>a.id.localeCompare(b.id)));
+   if(canonical(notes.records)!==canonical(backup.documents.noteDrafts.records))throw Error('Draft content mismatch');
+   if(backup.documents.progressReports){
+    const reports=await exportProgressReports(this.ctx.storage,backup.documents.progressReports.scope);
+    if(canonical(reports.records)!==canonical(backup.documents.progressReports.records))throw Error('Report content mismatch');
+   }
+   documentsMatched=true;
+  }
+  return JSON.stringify({restored:result.restored,documentsMatched,noteDrafts:plan.noteDrafts,progressReports:plan.progressReports,driveFiles:plan.driveFiles,agendaMessages:plan.agendaMessages,agendaAccounts:plan.agendaAccounts,automationRecords:plan.automationRecords,kitAssignments:plan.kitAssignments,kitHeld:backup.automation?.kit?.verification?.unresolvedIdentityCount??null});
+ }
+ async supplemental(serialized){
+  const {notes,reports}=JSON.parse(serialized);
+  const result={};
+  if(notes){const restored=await noteDrafts(this.ctx.storage,{action:'draftRestore',backup:notes,confirmed:true});result.noteDrafts=restored.added.length;}
+  if(reports){const plan=await previewProgressRestore(this.ctx.storage,reports.scope,reports);const restored=await restoreProgressReports(this.ctx.storage,reports.scope,{backup:reports,confirm:true,checksum:plan.checksum,expectedRevision:plan.expectedRevision});result.progressReports=restored.restored;}
+  return JSON.stringify(result);
+ }
+ async safety(){
+  const entries=[...await this.ctx.storage.list()];
+  const configuration=await this.ctx.storage.get('automation:config');
+  return JSON.stringify({automationDisabled:!configuration?.enabled&&!configuration?.kitEnabled,registrationResultsUnknown:entries.filter(([key])=>key.startsWith('automation:registration:')).every(([,value])=>value.phase==='unknown'),credentialsAbsent:!entries.some(([key])=>/(credential|token|connection|session|flow)/i.test(key))});
  }
  async fingerprint(){
   const entries=[...await this.ctx.storage.list()];
@@ -26,13 +54,13 @@ export class OfflineRecovery extends DurableObject {
   return JSON.stringify({count:entries.length,hash:[...new Uint8Array(bytes)].map(v=>v.toString(16).padStart(2,'0')).join('')});
  }
 }
-export default {fetch(){return new Response('Offline recovery only',{status:404});}};
+export default worker;
 `;
-let app,
+let app, stub,
   stage = "input";
 try {
-  const [input, directory, ...extra] = process.argv.slice(2);
-  if (!input || !directory || extra.length || process.stdin.isTTY)
+  const [input, directory, notesFile, reportsFile, ...extra] = process.argv.slice(2);
+  if (!input || !directory || extra.length || Boolean(notesFile)!==Boolean(reportsFile) || process.stdin.isTTY)
     throw Error();
   let secret = "";
   for await (const chunk of process.stdin) {
@@ -63,6 +91,13 @@ try {
   stage = "decrypt";
   const backup = await openScheduledBackup(encrypted, secret.trim());
   secret = "";
+  const supplemental = {};
+  for (const [name,file] of [['notes',notesFile],['reports',reportsFile]]) {
+    if (!file) continue;
+    const value=await readFile(file);
+    if(value.length>8*1024*1024)throw Error();
+    supplemental[name]=JSON.parse(value.toString('utf8'));
+  }
   await mkdir(directory, { recursive: false, mode: 0o700 });
   stage = "build";
   const bundle = await build({
@@ -81,8 +116,9 @@ try {
         script: bundle.outputFiles[0].text,
         compatibilityDate: "2026-11-10",
         durableObjects: {
-          RECOVERY: { className: "OfflineRecovery", useSQLite: true },
+          DASHBOARD: { className: "OfflineRecovery", useSQLite: true },
         },
+        bindings:{PUBLIC_ORIGIN:'https://offline-recovery.test'},
         resourcePersistencePath: path.join(directory, "sqlite"),
         outboundService: () => {
           externalCalls++;
@@ -91,17 +127,25 @@ try {
       }),
     );
   const target = async () => {
-    const ns = await app.getDurableObjectNamespace("RECOVERY");
-    return ns.get(ns.idFromName("offline-restored-copy"));
+    const ns = await app.getDurableObjectNamespace("DASHBOARD");
+    const id = ns.idFromName("owner");
+    try { return await ns.get(id); }
+    finally { id[Symbol.dispose]?.(); ns[Symbol.dispose]?.(); }
   };
   stage = "boot";
   app = boot();
-  let stub = await target();
+  stub = await target();
   stage = "restore";
   const result = JSON.parse(await stub.restore(JSON.stringify(backup)));
+  stage = "supplemental";
+  const extraResult = JSON.parse(await stub.supplemental(JSON.stringify(supplemental)));
+  const safety=JSON.parse(await stub.safety());
+  if(Object.values(safety).some(value=>value!==true))throw Error();
   stage = "fingerprint";
   const before = JSON.parse(await stub.fingerprint());
   stage = "restart";
+  stub[Symbol.dispose]?.();
+  stub = null;
   await app.dispose();
   app = boot();
   stub = await target();
@@ -127,8 +171,27 @@ try {
     overwriteRejected = true;
   }
   if (!overwriteRejected) throw Error();
+  stage = "application-authorization";
+  const denied=[];
+  for(const route of ['home','agenda','drive','notes','automation','backup']){
+    const response=await app.dispatchFetch('https://offline-recovery.test/api/'+route);
+    if(response.status!==401)throw Error();
+    denied.push(route);
+  }
+  const login=await app.dispatchFetch('https://offline-recovery.test/');
+  if(login.status!==200||!(await login.text()).includes('GitHubでログイン'))throw Error();
+  if(externalCalls!==0)throw Error();
+  if(await readFile(input,'utf8')!==encrypted)throw Error();
+  for(const [name,file] of [['notes',notesFile],['reports',reportsFile]]) {
+    if(file && JSON.stringify(JSON.parse(await readFile(file,'utf8')))!==JSON.stringify(supplemental[name]))throw Error();
+  }
   const report = {
     ...result,
+    ...extraResult,
+    safety,
+    applicationBootVerified:true,
+    sourceFilesUnchanged:true,
+    unauthenticatedApisDenied:denied,
     backupCreatedAt: Number.isFinite(Date.parse(backup.createdAt))
       ? new Date(backup.createdAt).toISOString() : null,
     persistedEntries: after.count,
@@ -154,5 +217,6 @@ try {
   );
   process.exitCode = 1;
 } finally {
+  stub?.[Symbol.dispose]?.();
   if (app) await app.dispose();
 }

@@ -10,20 +10,22 @@
     <link rel="apple-touch-icon" href="/icons/dashboard-192.png" />
     <title>ワークスペース | Personal Dashboard</title>
     <link rel="stylesheet" href="/style.css?v=20261117-drive-cards1" />
-    <link rel="stylesheet" href="/compact-ui.css?v=1" />
+    <link rel="stylesheet" href="/compact-ui.css?v=taskboard1" />
     <link rel="stylesheet" href="/progress-reports.css?v=1" />
     <link rel="stylesheet" href="/workspace-design.css?v=20261126" />
     <script type="module" src="/session-ui.js"></script>
-    <script type="module" src="/ui.js"></script>
+    <script type="module" src="/ui.js?v=taskboard1-settings5"></script>
+    <script type="module" src="/life-ui.js"></script>
+    <script type="module" src="/task-quick-ui.js"></script>
     <script type="module" src="/drive-ui.js?v=compact1"></script>
     <script type="module" src="/progress-reports-ui.js?v=1"></script>
     <script type="module" src="/motion-ui.js?v=confirm1"></script>
     <script type="module" src="/home-ui.js?v=compact1"></script>
-    <script type="module" src="/backup-ui.js?v=meetings1"></script>
-    <script type="module" src="/task-automation-ui.js"></script>
+    <script type="module" src="/backup-ui.js?v=documents4"></script>
+    <script type="module" src="/task-automation-ui.js?v=operations6"></script>
     <script type="module" src="/agenda-ui.js?v=compact1"></script>
     <script type="module" src="/notes-ui.js?v=draft-backup1"></script>
-    <script type="module" src="/health-ui.js?v=recovery1"></script>
+    <script type="module" src="/health-ui.js?v=documents4"></script>
     <script type="module" src="/timing-cleanup-ui.js"></script>
     <script type="module" src="/mail-rules-ui.js?v=3"></script>
     <script type="module" src="/desktop-ui.js"></script>
@@ -412,7 +414,7 @@
             <div class="panel-title-wrap">
               <span class="app-mark drive-mark" aria-hidden="true">D</span>
               <div>
-                <h2 id="driveHeading">Drive</h2>
+                <h2 id="driveHeading" tabindex="-1">Drive</h2>
                 <p id="driveScope">対象フォルダを確認中</p>
               </div>
             </div>
@@ -443,7 +445,7 @@
             <div class="meeting-date-row">
               <label>週報の終了日（過去7日間・日本時間）<input id="weeklyEndDate" type="date" /></label>
               <label>読み取る議事録<select id="weeklyMinutes"><option value="">取得中</option></select></label>
-              <label>議事録での自分の表記<input id="weeklyOwner" maxlength="40" placeholder="例：白木" /></label>
+              <label>議事録での自分の表記<input id="weeklyOwner" maxlength="40" placeholder="例：山田" /></label>
             </div>
             <p>本人表記は担当者の見出しと照合します。本文中で名前が言及されただけの作業を、本人の実績にはしません。</p>
             <p id="weeklyStatus" role="status">参照設定を取得していません。</p>
@@ -579,7 +581,7 @@
             <div id="noteLinksList"></div>
           </details>
           <div class="notes-workspace" id="notesWorkspace" hidden><div id="notesList" class="notes-list" aria-label="ノート一覧"></div><article class="notes-reader"><div class="notes-reader-heading"><h3 id="noteTitle">ノートを選択</h3><a id="noteSource" target="_blank" rel="noreferrer" hidden>GitHubで開く ↗</a></div><p id="noteStatus" role="status"></p><pre id="noteBody">一覧から選ぶと、本文を取得します。本文はMarkdown原文として表示し、外部画像・HTML・スクリプトは実行しません。</pre></article></div>
-          <p class="agenda-help">設定後は毎時、一覧を自動更新します。「一覧を更新」でも取得できます。上限1000ノート・ツリー5000項目、本文256KiB。取得失敗時は以前の一覧を明示して保持し、本文は取得しません。本文検索は明示操作で5件ずつ読み取ります。検索済み範囲とサイズ超過・失敗を表示し、未検索の続きはボタンで進めます。検索語・閲覧だけの本文は保存しません。「下書きを保存」で明示保存した本文は本人専用サーバーに保持します。下書きは「下書きのバックアップ・復元」から専用JSONで保存・復元できます。ノートの一覧・本文・認証情報はバックアップ対象外です。タスクとの関連はバックアップに含みます。</p>
+          <p class="agenda-help">設定後は毎時、一覧を自動更新します。「一覧を更新」でも取得できます。上限1000ノート・ツリー5000項目、本文256KiB。取得失敗時は以前の一覧を明示して保持し、本文は取得しません。本文検索は明示操作で5件ずつ読み取ります。検索済み範囲とサイズ超過・失敗を表示し、未検索の続きはボタンで進めます。検索語・閲覧だけの本文は保存しません。「下書きを保存」で明示保存した本文は本人専用サーバーに保持します。下書きは「下書きのバックアップ・復元」から専用JSONで保存・復元できます。保存済み下書きは新版の総合・自動バックアップにも含まれます。閲覧だけのノート本文・一覧・認証情報は対象外です。タスクとの関連はバックアップに含みます。</p>
         </section>
         <section class="panel surface slack-panel" aria-labelledby="slackHeading">
           <div class="panel-heading"><h2 id="slackHeading" tabindex="-1">Slack</h2><button id="slackRefresh" class="button">投稿を更新</button></div>
@@ -620,7 +622,7 @@
             <div class="panel-title-wrap">
               <span class="app-mark github-mark" aria-hidden="true">G</span>
               <div>
-                <h2 id="tasksHeading">タスク</h2>
+                <h2 id="tasksHeading" tabindex="-1">タスク</h2>
                 <p>GitHub Projects</p>
               </div>
             </div>
@@ -643,12 +645,23 @@
               </button>
             </div>
           </div>
+          <form id="quickTaskForm" class="quick-task-form" aria-label="タスクをすぐ追加">
+            <label class="quick-task-title">やること<input id="quickTaskTitle" maxlength="180" required placeholder="例：エントリーシートを提出する" autocomplete="off"></label>
+            <label>案件<select id="quickTaskGroup"></select></label>
+            <label>期限（任意）<input id="quickTaskDue" type="date" min="2000-01-01" max="2099-12-31"></label>
+            <button id="quickTaskAdd" type="submit" disabled>＋ 追加</button>
+          </form>
+          <p id="quickTaskStatus" role="status" class="quick-task-message"></p>
+          <div id="quickTaskPending"></div>
+          <p id="taskInlineStatus" role="status" class="quick-task-message"></p>
           <div class="project-toolbar">
             <label class="project-picker"
               ><span>Project</span
               ><select id="project" aria-label="Project"></select></label
             ><span class="mode-label" id="mode"></span>
           </div>
+          <label class="task-view-picker">表示<select id="taskView"><option value="focus">今やる</option><option value="groups">案件・授業・チーム別</option><option value="all">すべて</option></select></label>
+          <details class="task-search-options"><summary>検索・絞り込み</summary>
           <label class="search task-search"
             ><span aria-hidden="true">⌕</span
             ><input
@@ -658,6 +671,14 @@
               aria-label="タスクを検索"
               autocomplete="off"
           /></label>
+          <div class="task-filters" aria-label="タスクの表示条件">
+            <label>表示<select id="taskScope"><option value="all">すべて</option><option value="open">未完了（未確認を含む）</option><option value="overdue">期限超過</option><option value="week">今週の期限（月〜日・日本時間）</option><option value="pending">未同期</option></select></label>
+            <label>状態<select id="taskStatusFilter"><option value="">状態すべて</option></select></label>
+            <label>並び順<select id="taskSort"><option value="source">GitHubの順</option><option value="due">期限が近い順</option></select></label>
+            <button id="taskFilterReset" class="text-button" type="button">条件を解除</button>
+          </div>
+          </details>
+          <p id="taskFilterSummary" class="task-filter-summary" role="status"></p>
           <div
             id="tasks"
             class="task-list scroll-area"
@@ -669,7 +690,40 @@
               <p>Projectを確認しています</p>
             </div>
           </div>
-          <div class="task-detail" id="taskEditor" hidden>
+          <footer class="panel-footer">
+            <span id="listStatus" role="status"></span
+            ><span id="listCount"></span>
+          </footer>
+          <details class="task-plan" id="lifeSettings"><summary>lifeのIssueと連携</summary>
+            <p>lifeのIssueを既存Project「タスク」で管理します。外部で作った未完了・taskラベル付きIssueも毎時関連付けできます。</p>
+            <p id="lifeStatus" role="status">接続を確認しています</p>
+            <button id="lifeConnect" type="button" disabled>life専用GitHubを認可・再接続</button>
+            <button id="lifeDisconnect" type="button" disabled>自動連携を停止して接続を解除</button>
+            <p>専用OAuthはrepo権限を要求し、life以外の非公開リポジトリにも権限が及びます。アプリの処理先はlifeと設定済みの非公開Projectに固定します。</p>
+            <label>登録先Project<select id="lifeProject"></select></label>
+            <label><input id="lifeEnabled" type="checkbox">毎時、対象IssueをProjectへ自動関連付けする</label>
+            <button id="lifeSave" type="button">連携設定を保存</button><button id="lifeRun" type="button">今すぐ対象を照合・連携</button>
+            <p id="lifePrimaryStatus"></p>
+            <button id="lifePrimary" type="button">今後の自動登録先をlifeへ切り替える</button>
+            <details><summary>既存タスクをlifeへ移行</summary>
+              <p>同じProject項目をIssueへ変換し、状態・期限・出典を保持します。完了はIssueの終了、再開はIssueの再オープンにも反映します。個別の内容を確認して実行してください。</p>
+              <button id="lifeMigrationList" type="button">移行候補を取得</button>
+              <label>移行するタスク<select id="lifeMigrationItem"></select></label>
+              <button id="lifeMigrationPreview" type="button">本文・状態・期限を確認</button>
+              <pre id="lifeMigrationText" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+              <button id="lifeMigrate" type="button" hidden>確認した1件をlifeへ移行・照合</button>
+            </details>
+            <details><summary>Issueを個別に確認して関連付ける</summary>
+              <label>lifeのIssue番号<input id="lifeNumber" type="number" min="1" step="1"></label>
+              <button id="lifePreview" type="button">登録内容を確認</button>
+              <p id="lifePreviewText"></p><button id="lifeLink" type="button" hidden>確認したIssueを関連付け・照合</button>
+            </details>
+            <p id="lifeResult" role="status"></p>
+          </details>
+        </section>
+      </div>
+    </main>
+    <dialog id="taskDialog" class="settings-dialog task-dialog" aria-label="タスク詳細" data-preserve-draft><button id="taskClose" type="button" class="icon-button" aria-label="タスク詳細を閉じる" autofocus>×</button>          <div class="task-detail" id="taskEditor" hidden>
             <div class="detail-heading">
               <span class="eyebrow">選択したタスク</span
               ><button id="refresh" class="text-button" disabled>
@@ -722,13 +776,11 @@
               </div>
             </div>
           </div>
-          <footer class="panel-footer">
-            <span id="listStatus" role="status"></span
-            ><span id="listCount"></span>
-          </footer>
-        </section>
-      </div>
-    </main>
+<details class="task-plan"><summary>今やる・待ち状態・グループを設定</summary>
+<p>本人用の表示分類です。GitHubの状態・期限とは別に保存します。</p>
+<label>案件<select id="taskGroup"></select></label>
+<label>取り組み方<select id="taskLane"><option value="active">自分が動く</option><option value="waiting">相手の返事待ち</option><option value="later">あとで</option></select></label>
+<label><input id="taskFocus" type="checkbox">今やるに選ぶ</label><button id="taskPlanSave" type="button">表示分類を保存</button><p id="taskPlanStatus" role="status"></p></details></dialog>
     <dialog id="groupEditor" class="settings-dialog" aria-labelledby="groupEditorHeading" data-preserve-draft>
       <div class="panel-heading"><h2 id="groupEditorHeading">グループを設定</h2><button id="groupEditorClose" class="icon-button" type="button" aria-label="グループ設定を閉じる">×</button></div>
       <p class="group-path">自分がチームの状況を把握するための画面です。報告の下書きは「進捗報告」から作成できます。</p>
@@ -1032,36 +1084,19 @@
         </button>
       </div>
     </dialog>
-    <dialog id="settingsDialog" class="settings-dialog">
-      <div class="dialog-body">
-        <div class="dialog-top">
-          <div>
-            <p class="eyebrow">ワークスペース</p>
-            <h2>接続と取得状況</h2>
-          </div>
-          <button class="icon-button" data-close aria-label="設定を閉じる">
-            ×
-          </button>
-        </div>
-        <section class="settings-section">
-          <h3>端末にアプリとして追加</h3>
-          <p id="installStatus" role="status"></p><button id="installApp" class="button button-small" disabled>この端末に追加</button>
-          <details><summary>iPhone・iPadでの追加手順</summary>
-            <ol><li>Safariでこのサイトを開きます。</li><li>共有メニューから「ホーム画面に追加」を選びます。項目がない場合は共有メニューの編集も確認してください。</li><li>「Webアプリとして開く」が表示される場合は有効にして追加します。</li><li>ホーム画面のアイコンから開き、必要に応じてGitHubで本人ログインします。</li></ol>
-            <p>TestFlight版ではありません。追加しただけで他の人が本番データを使えるようにはなりません。</p>
-          </details>
-          <p>インターネット接続が必要です。オフライン編集には対応していません。更新後は開き直してください。端末からアプリを削除しても、サーバーやGoogle・GitHubの保存データは削除しません。</p>
-          <p>ここで追加するWebアプリは通常のアプリ画面です。Windowsの壁紙風表示は別の専用Windowsアプリを使います。</p>
-        </section>
-        <section class="settings-section">
-          <h3>全接続の診断・復旧</h3><button id="healthRefresh" class="button button-small">保存状態を確認</button>
-          <p id="healthSummary" role="status">設定を開くと保存状況を確認します。</p><div id="healthSources"></div>
+    <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsHeading">
+      <div class="dialog-body settings-layout">
+        <div class="dialog-top"><div><h2 id="settingsHeading">接続と設定</h2><p class="settings-lead">確認したい項目を選んでください</p></div><button class="icon-button" data-close aria-label="設定を閉じる">×</button></div>
+        <nav class="settings-nav" role="tablist" aria-label="設定の項目"><button type="button" role="tab" id="settings-tab-status" aria-controls="settings-page-status" aria-selected="true" tabindex="0" data-settings-page="status"><strong>取得状況</strong><small>異常や未同期を確認</small></button><button type="button" role="tab" id="settings-tab-connections" aria-controls="settings-page-connections" aria-selected="false" tabindex="-1" data-settings-page="connections"><strong>接続先</strong><small>Drive・GitHub</small></button><button type="button" role="tab" id="settings-tab-automation" aria-controls="settings-page-automation" aria-selected="false" tabindex="-1" data-settings-page="automation"><strong>タスク連携</strong><small>自動登録・KIT課題</small></button><button type="button" role="tab" id="settings-tab-backup" aria-controls="settings-page-backup" aria-selected="false" tabindex="-1" data-settings-page="backup"><strong>バックアップ</strong><small>保存・復元</small></button><button type="button" role="tab" id="settings-tab-device" aria-controls="settings-page-device" aria-selected="false" tabindex="-1" data-settings-page="device"><strong>端末に追加</strong><small>Windows・iPhone・iPad</small></button></nav>
+        <div class="settings-pages"><div role="tabpanel" id="settings-page-status" aria-labelledby="settings-tab-status" tabindex="0" ><section class="settings-section">
+          <h3>いまの取得状況</h3><button id="healthRefresh" class="button button-small">保存状態を確認</button>
+          <p id="healthSummary" role="status">設定を開くと保存状況を確認します。</p><details class="settings-more"><summary>接続ごとの詳細・復旧</summary><div id="healthSources"></div></details>
           <h4>未同期・結果未確認</h4><div id="healthPending"></div><p id="healthJobs"></p>
-        </section>
-        <section class="settings-section">
+        </section></div><div role="tabpanel" id="settings-page-connections" aria-labelledby="settings-tab-connections" tabindex="0" hidden><section class="settings-section">
           <h3>Google Drive</h3>
           <p id="driveTimes">取得状況を確認中</p>
           <p id="driveSchedule"></p>
+          <details><summary>取得範囲・認可・更新履歴</summary>
           <p>
             毎時00分にサーバーから取得します。分割取得の進捗を保存し、画面を閉じていても続きを取得します。
           </p>
@@ -1079,6 +1114,7 @@
             <p id="driveHistorySummary"></p>
             <ol id="driveHistory"></ol>
           </details>
+          </details>
           <p id="driveRecovery" role="status"></p>
           <form
             id="driveConnect"
@@ -1094,8 +1130,7 @@
               Google Driveへ接続・再接続
             </button>
           </form>
-        </section>
-        <section class="settings-section">
+        </section><section class="settings-section">
           <h3>GitHub Projects</h3>
           <p id="times">タスクを選択すると取得状況が表示されます</p>
           <p id="count"></p>
@@ -1105,12 +1140,12 @@
           <p>
             画面表示中は1分ごとに取得します。変更はGitHubからの再取得で一致を確認してから反映済みと表示します。同時にGitHub側で行われる変更を完全に防ぐ保証はありません。
           </p>
-        </section>
-        <section class="settings-section">
-          <details id="automationSettings"><summary>Drive・メールからGitHubへ自動登録</summary>
-            <p>選んだ取得対象から、明確な依頼・本人のNext Actionだけを本人所有の非公開Projectへ登録します。根拠の一部と元情報へのリンクをGitHubに保存します。曖昧なものは確認待ちです。</p>
-            <p>毎時実行・1回最大5件。無人運用用GitHubを認可するとログアウト後も動作し、期限付きトークンを自動更新します。認可失効・更新結果不明時は停止します。自動抽出の期限は本文へ記録します。本人確認済みの候補は、確認した状態・期限をProjectフィールドにも反映して照合します。</p>
+        </section></div><div role="tabpanel" id="settings-page-automation" aria-labelledby="settings-tab-automation" tabindex="0" hidden><section class="settings-section">
+          <details id="automationSettings"><summary>タスク連携</summary>
+            <p class="settings-page-intro">課題の確認を先に。自動登録の対象や条件は、必要なときだけ変更できます。</p>
             <form id="automationForm">
+              <details><summary>KITの取得状態・課題</summary><div id="automationKitStatus"></div></details>
+              <details class="settings-config"><summary>自動登録の接続・対象を変更</summary>
               <p id="automationConnection" role="status"></p>
               <button type="button" class="button button-small" id="automationConnect">無人運用用GitHubを認可・再接続</button>
               <button type="button" class="button button-small" id="automationDisconnect">無人運用の接続を解除</button>
@@ -1121,21 +1156,30 @@
               <p><label>Driveの調査範囲 <select id="automationDriveMode"><option value="selected">資料を選ぶ（最大3件）</option><option value="all">接続済みフォルダ全体を巡回</option></select></label></p><p>全体調査はサブフォルダを含むDocs・Sheetsが対象です。個人作業・除外ノートは対象外。未対応形式は件数を表示し、本文を読んだ扱いにはしません。</p>
               <fieldset><legend>対象Drive資料（最大3件）</legend><div id="automationSources"></div></fieldset>
               <p><label><input id="automationEnabled" type="checkbox" />自動登録を有効にする</label></p>
+              <p><label><input id="automationKitEnabled" type="checkbox" />KITのレポート課題・ポートフォリオを登録対象に含める</label>（自己点検は登録しません）</p>
+              <p>KITは外部取得ジョブの設定と安定した課題IDの検証が必要です。提出・完了・削除や登録済み期限の自動上書きは行いません。</p>
+
               <button class="button button-small" type="submit">設定を保存</button>
-              <button class="button button-small" type="button" id="automationRun">今すぐ調査・登録</button>
-              <button class="button button-small" type="button" id="automationStop">自動登録を停止</button>
+              </details>
+              <div class="settings-action-row"><button class="button button-small" type="button" id="automationRefresh">保存状態を再確認</button><button class="button button-small" type="button" id="automationRun">今すぐ調査・登録</button>
+              <button class="button button-small" type="button" id="automationStop">自動登録を停止</button></div>
             </form>
-            <p id="automationStatus" role="status">設定を開くと状態を取得します。</p><div id="automationResults"></div>
+            <p id="automationStatus" role="status">設定を開くと状態を取得します。</p><details><summary>メール・Driveの候補と実行履歴</summary><div id="automationResults"></div></details>
+            <details><summary>自動登録の仕組み・注意点</summary>            <p>選んだ取得対象から、明確な依頼・本人のNext Actionだけを本人所有の非公開Projectへ登録します。根拠の一部と元情報へのリンクをGitHubに保存します。曖昧なものは確認待ちです。</p>
+            <p>毎時実行・1回最大5件。無人運用用GitHubを認可するとログアウト後も動作し、期限付きトークンを自動更新します。認可失効・更新結果不明時は停止します。自動抽出の期限は本文へ記録します。本人確認済みの候補は、確認した状態・期限をProjectフィールドにも反映して照合します。</p>
+</details>
           </details>
-          <h3>バックアップと復元</h3>
-          <p>
+</section></div><div role="tabpanel" id="settings-page-backup" aria-labelledby="settings-tab-backup" tabindex="0" hidden><section class="settings-section">          <h3>バックアップと復元</h3><p class="settings-page-intro">手元に保存する、保存済みファイルから戻す。</p>
+          <details><summary>保存される情報と注意点</summary>          <p>
             未同期操作・Drive一覧・未確認・取得済みメールの抜粋・確認記録・予定登録記録・重要メール設定を保存します。認証情報は含みません。私的なメール情報を含むため、手元で安全に保管してください。Googleの元メール・予定そのものを複製する機能ではありません。
           </p>
+</details>
           <p>暗号化用の長いパスフレーズを用意してください。忘れると復元できません。端末内で暗号化し、パスフレーズはサーバーへ送りません。</p>
           <p><label for="backupPassphrase">保存・復元のパスフレーズ（16文字以上）</label><input id="backupPassphrase" type="password" autocomplete="off" minlength="16" maxlength="1024" /></p>
           <p><label for="backupPassphraseConfirm">保存時の確認入力</label><input id="backupPassphraseConfirm" type="password" autocomplete="off" minlength="16" maxlength="1024" /></p>
           <button id="saveEncryptedBackup" class="button button-small" type="button">暗号化して保存</button>
           <details><summary>従来形式（暗号化なし）</summary><p>個人情報が読める形式です。共有先へ置かないでください。</p><a class="button button-small" href="/api/backup" download>JSONを保存（暗号化なし）</a></details>
+          <details class="settings-restore"><summary>保存済みファイルから復元</summary>
           <p><label for="backupFile">復元ファイルを選択</label></p>
           <input id="backupFile" type="file" accept="application/json,.json" />
           <p id="backupStatus" role="status">
@@ -1143,11 +1187,17 @@
           </p>
           <button id="restoreBackup" class="button button-small" disabled>
             空の保存先へ復元
-          </button>
-        </section>
-        <div class="unconnected-services">
-          <span>今後の連携</span>端末アプリ
-        </div>
+          </button></details>
+        </section></div><div role="tabpanel" id="settings-page-device" aria-labelledby="settings-tab-device" tabindex="0" hidden><section class="settings-section">
+          <h3>端末にアプリとして追加</h3>
+          <p id="installStatus" role="status"></p><button id="installApp" class="button button-small" disabled>この端末に追加</button>
+          <details><summary>iPhone・iPadでの追加手順</summary>
+            <ol><li>Safariでこのサイトを開きます。</li><li>共有メニューから「ホーム画面に追加」を選びます。項目がない場合は共有メニューの編集も確認してください。</li><li>「Webアプリとして開く」が表示される場合は有効にして追加します。</li><li>ホーム画面のアイコンから開き、必要に応じてGitHubで本人ログインします。</li></ol>
+            <p>TestFlight版ではありません。追加しただけで他の人が本番データを使えるようにはなりません。</p>
+          </details>
+          <p>インターネット接続が必要です。オフライン編集には対応していません。更新後は開き直してください。端末からアプリを削除しても、サーバーやGoogle・GitHubの保存データは削除しません。</p>
+          <p>ここで追加するWebアプリは通常のアプリ画面です。Windowsの壁紙風表示は別の専用Windowsアプリを使います。</p>
+        </section></div></div>
       </div>
     </dialog>
     <dialog id="sessionDialog" class="settings-dialog" aria-labelledby="sessionHeading">

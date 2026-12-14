@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ownerId, taskTitle } from "../src/github.js";
 import { settingsFixture } from "./project-fixture.js";
+import { kitSignature } from '../src/kit-ingest.js';
 
 test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確認", async () => {
   const persist = await mkdtemp(path.join(tmpdir(), "dashboard-test-"));
@@ -36,6 +37,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     const { query, variables } = await req.json();
     if (variables.settingsProject)
       return Response.json({ data: settingsFixture(cfg) });
+    if(query.includes("items(first:100"))return Response.json({data:{viewer:{id:ownerId},node:{id:cfg.project,title:"Fixture",url:"https://github.com/users/fixture/projects/1",owner:{id:ownerId},items:{totalCount:1,pageInfo:{hasNextPage:false,endCursor:null},nodes:[{id:"task",updatedAt:"1",isArchived:false,content:{title:"Fixture"},fieldValues:{nodes:[],pageInfo:{hasNextPage:false}}}]}}}});
     if (query.startsWith("mutation")) {
       if (rejectWrites) return Response.json({}, { status: 403 });
       writes++;
@@ -70,7 +72,8 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
   }
   function boot(driveConfigured=false, lockdown=false) {
     const modules = [
-      "worker",
+      "worker", "life", "life-auth", "life-links", "life-migration", "life-task-sync", "life-state-reconcile", "task-token", "quick-task", "task-categories",
+      "kit-schema", "kit-ingest", "kit-sources", "kit-preview", "kit-manual", "kit-registration-history", "health-summary",
       "notes",
       "health",
       "connection-recovery",
@@ -78,7 +81,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "notes-search",
       "note-task-links",
       "note-drafts",
-      "auth", "request-security", "security-monitor", "recovery-checkpoint", "scheduled-backup", "backup-drive", "backup-drive-auth", "task-registration", "task-sources", "automation-drive-scan", "automation-names", "automation-review", "automation-fields", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
+      "auth", "request-security", "security-monitor", "backup-coverage", "recovery-maintenance", "recovery-checkpoint", "scheduled-backup", "backup-drive", "backup-drive-auth", "task-registration", "task-sources", "automation-drive-scan", "automation-names", "automation-review", "automation-fields", "task-automation", "automation-connection", "automation-backup", "notification-gmail",
       "github",
       "sync",
       "catalog",
@@ -134,6 +137,8 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "slack",
       "mail-scheduler",
       "calendar-scheduler",
+      "cron-watchdog",
+      "backup-documents", "task-board",
     ].map((name) => ({
       type: "ESModule",
       path: "src/" + name + ".js",
@@ -149,6 +154,9 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
         resourcePersistencePath: persist,
         bindings: {
           PUBLIC_ORIGIN: origin,
+          CRON_WATCHDOG_KEY: 'cd'.repeat(32),
+          KIT_IMPORT_KEY: 'ab'.repeat(32),
+          KIT_IMPORT_SOURCE: 'worker-fixture',
           SECURITY_LOCKDOWN: lockdown ? "true" : "false",
           GOOGLE_OAUTH_PUBLISHING_STATUS: "published",
           GITHUB_CLIENT_ID: "fixture",
@@ -192,6 +200,13 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     return request("/auth/callback?code=test&state=" + state);
   }
   try {
+    assert.equal((await request('/api/cron-watchdog')).status, 401);
+    const watchdogHeaders = { Authorization: 'Bearer ' + 'cd'.repeat(32) };
+    const unstarted = await app.dispatchFetch(origin + '/api/cron-watchdog', { headers: watchdogHeaders });
+    assert.equal(unstarted.status, 503);
+    assert.deepEqual(await unstarted.json(), { healthy: false });
+    assert.equal((await app.dispatchFetch(origin + '/api/state', { headers: watchdogHeaders })).status, 401);
+    assert.equal((await app.dispatchFetch(origin + '/api/cron-watchdog', { method: 'POST', headers: watchdogHeaders })).status, 405);
     assert.equal((await app.dispatchFetch("https://attacker.test/auth/login")).status,421);
     const policy = await request("/privacy");
     assert.equal(policy.status, 200);
@@ -208,11 +223,27 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       assert.equal((await request(route)).status, 401);
     assert.equal((await request("/manifest.webmanifest", {})).status, 401);
     assert.equal((await request("/api/drive")).status, 401);
+    assert.equal((await request("/task-filters.js")).status, 401);
     assert.equal((await request("/api/security")).status,401);
     assert.equal((await request("/auth/backup/start",{})).status,401);
     for(const action of ["createBackupFolder","saveBackupNow","downloadBackup"]) assert.equal((await request("/api/security",{action})).status,401);
     assert.equal((await request("/api/automation")).status,401);
     assert.equal((await request("/api/automation",{action:'run'})).status,401);
+    assert.equal((await request('/api/kit/import')).status,405);
+    assert.equal((await request('/api/kit/import',{})).status,403);
+    const kitPayload={version:1,source:'worker-fixture',runId:'test-run',sequence:1,collectedAt:new Date(Date.now()+9*3600000).toISOString().slice(0,19)+'+09:00',range:{from:'2026-12-01',to:'2026-12-31'},outcome:'complete',errorCode:'none',assignments:[]};
+    const kitTime=String(Date.now()),kitNonce='01'.repeat(16);
+    const kitHeaders={'Content-Type':'application/json','X-Kit-Time':kitTime,'X-Kit-Nonce':kitNonce,'X-Kit-Signature':await kitSignature('ab'.repeat(32),kitTime,kitNonce,kitPayload)};
+    const kitResponse=await app.dispatchFetch(origin+'/api/kit/import',{method:'POST',headers:kitHeaders,body:JSON.stringify(kitPayload)});
+    assert.equal(kitResponse.status,200);
+    assert.equal(kitResponse.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await kitResponse.json(),{accepted:true,duplicate:false});
+    const subset={...kitPayload,version:2,runId:'subset-run',sequence:2,outcome:'partial',errorCode:'identity',verification:{readComplete:true,unresolvedIdentityCount:6}};
+    const subsetNonce='02'.repeat(16);
+    const subsetResponse=await app.dispatchFetch(origin+'/api/kit/import',{method:'POST',headers:{...kitHeaders,'X-Kit-Nonce':subsetNonce,'X-Kit-Signature':await kitSignature('ab'.repeat(32),kitTime,subsetNonce,subset)},body:JSON.stringify(subset)});
+    assert.equal(subsetResponse.status,200);
+
+    assert.equal((await app.dispatchFetch(origin+'/api/automation',{method:'POST',headers:kitHeaders,body:JSON.stringify({action:'run'})})).status,401);
     assert.equal((await request("/backup-crypto.js")).status,401);
     assert.equal((await request("/api/meetings")).status, 401);
     assert.equal((await request("/api/meetings",{action:"save"})).status, 401);
@@ -275,6 +306,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       "retry",
       "discard",
       "home",
+      "catalog",
     ])
       assert.equal(
         (await request("/api/" + action, action === "state" ? null : {}))
@@ -283,7 +315,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       );
     assert.equal((await authenticate()).status, 403);
     cookie = "__Host-dashboard_session=" + "A".repeat(43);
-    for (const route of ["/api/notes", "/api/home", "/api/drive", "/api/agenda", "/api/health"])
+    for (const route of ["/api/life", "/auth/life/start", "/auth/life/callback", "/life-ui.js", "/task-board-ui.js", "/task-presentation.js", "/api/notes", "/api/home", "/api/drive", "/api/agenda", "/api/health"])
       assert.equal((await request(route)).status,401);
     viewer = ownerId;
     const signedIn = await authenticate();
@@ -293,6 +325,18 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       .find((x) => x.startsWith("__Host-dashboard_session"))
       .split(";")[0];
     assert.equal(await (await request("/")).text(), "private dashboard");
+    for(const route of ["/task-board-ui.js","/task-presentation.js"]) assert.equal((await request(route)).status,200);
+    assert.equal((await (await request('/api/life')).json()).connection.configured,false);
+    assert.equal((await request('/api/life',{action:'configure'},'https://other.test')).status,403);
+    assert.equal((await request('/auth/life/start',{},'https://other.test')).status,403);
+    const taskCatalog=await (await request('/api/catalog',{projectId:'project',refresh:true})).json();
+    assert.equal(taskCatalog.items.length,1);
+    const presentation={revision:taskCatalog.presentation.revision,record:{id:'task',group:'試験授業',lane:'waiting',focus:false}};
+    assert.equal((await request('/api/catalog',{projectId:'project',presentation},'https://other.test')).status,403);
+    const classified=await (await request('/api/catalog',{projectId:'project',presentation})).json();
+    assert.equal(classified.presentation.records[0].group,'試験授業');
+    assert.equal((await request('/api/catalog',{projectId:'project',presentation})).status,409);
+
     for(const action of ['connect','disconnect','configure','run','stop','review'])
       assert.equal((await request('/api/automation',{action},'https://other.test')).status,403);
     for(const badOrigin of ['', 'null', origin+'.attacker.test', 'http://dashboard.test'])
@@ -356,6 +400,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
       assert.match((await reply.json()).error,/接続済みのアカウント/);
     }
     assert.equal((await request("/mail-rules-ui.js")).status,200);
+    assert.equal((await request("/task-filters.js")).status,200);
     const sessionInfo=await (await request("/api/session")).json();
     assert.deepEqual(Object.keys(sessionInfo),["expiresAt"]);
     assert.ok(sessionInfo.expiresAt>Date.now());
@@ -395,7 +440,7 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     );
     const backup = await request("/api/backup");
     assert.match(backup.headers.get("Content-Disposition"), /attachment/);
-    assert.equal((await backup.json()).version, 3);
+    assert.equal((await backup.json()).version, 4);
     assert.equal(
       (await request("/api/backup", { restore: true }, "https://other.test"))
         .status,

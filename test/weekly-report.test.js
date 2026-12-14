@@ -45,7 +45,7 @@ const body = [
   p("Contents"),
   p("進捗報告", 0),
   p("オーガナイザー", 1),
-  p("白木", 2),
+  p("架空姓", 2),
   p("完了", 3),
   p("告知内容を調整", 4),
   p("Next Actions", 3),
@@ -53,7 +53,7 @@ const body = [
   p("SNS", 1),
   p("別担当", 2),
   p("完了", 3),
-  p("白木に確認した別担当の作業", 4),
+  p("架空姓に確認した別担当の作業", 4),
   p("NextAction", 3),
   p("投稿を確認", 4),
   p("相談事項", 0),
@@ -61,7 +61,7 @@ const body = [
   date("2026-11-05"),
   p("Contents"),
   p("進捗報告", 0),
-  p("白木", 1),
+  p("架空姓", 1),
   p("完了", 2),
   p("先週の実績", 3),
 ];
@@ -138,13 +138,13 @@ function memory() {
 const settings = {
   scope: "root:true",
   minutesId: "minutes",
-  ownerName: "白木",
+  ownerName: "架空姓",
   expectedRevision: null,
 };
 test("日付チップ・リスト階層・担当者を保持し、古い記録とテンプレートと議題だけの項目を除外する", () => {
   const evidence = weeklyEvidence(cache, document(), {
     endDate: "2026-11-16",
-    ownerName: "白木",
+    ownerName: "架空姓",
   });
   assert.equal(evidence.entries.filter((e) => e.personal).length, 2);
   assert.equal(evidence.entries.length, 5);
@@ -170,13 +170,13 @@ test("同じ週に複数の会議があっても古いNext Actionを最新とし
     p("Contents"),
     p("進捗報告", 0),
     p("オーガナイザー", 1),
-    p("白木", 2),
+    p("架空姓", 2),
     p("完了", 3),
     p("告知内容を調整", 4),
   );
   const evidence = weeklyEvidence(cache, doc, {
       endDate: "2026-11-16",
-      ownerName: "白木",
+      ownerName: "架空姓",
     }),
     report = composeWeeklyReports(evidence).personal;
   assert.equal(evidence.latestMeetingDate, "2026-11-14");
@@ -189,7 +189,7 @@ test("対象期間が不明・範囲外なら実績を創作せず、JSTの週�
   assert.throws(() => weeklyPeriod("2026-02-30"));
   const evidence = weeklyEvidence(cache, document(), {
     endDate: "2026-12-16",
-    ownerName: "白木",
+    ownerName: "架空姓",
   });
   assert.equal(evidence.entries.length, 0);
   assert.match(composeWeeklyReports(evidence).personal, /確認できません/);
@@ -199,7 +199,7 @@ test("対象期間が不明・範囲外なら実績を創作せず、JSTの週�
     ...body.slice(1),
   ];
   assert.equal(
-    weeklyEvidence(cache, invalid, { endDate: "2026-11-16", ownerName: "白木" })
+    weeklyEvidence(cache, invalid, { endDate: "2026-11-16", ownerName: "架空姓" })
       .entries.length,
     0,
   );

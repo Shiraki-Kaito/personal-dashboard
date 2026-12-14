@@ -9,6 +9,7 @@ import { prioritySearchPlan, mailRetrievalView, standardMailQuery } from "./mail
 import { priorityRulesView } from "./mail-priority-rules.js";
 import { mailBodyNotice } from "./mail-body-coverage.js";
 import { connectionRecovery } from "./connection-recovery.js";
+import { healthCategory, healthCounts, notificationWarning } from "./health-summary.js";
 
 const hourlyFreshnessMs = 90 * 60 * 1000;
 const githubFreshnessMs = 2 * 60 * 1000;
@@ -156,6 +157,7 @@ export async function healthView(env, storage, now = Date.now()) {
     const rules = await priorityRulesView(storage, account.id);
     const coverage = mailRetrievalView(mail, await prioritySearchPlan(rules.rules), now);
     const bodyLimitedCount = (mail.messages || []).filter(message => !!mailBodyNotice(message)).length;
+    const bodyExcludedCount = (mail.messages || []).filter(message => message.bodyCoverage === "excluded").length;
     const mailCoverage = {
       hasSnapshot: Number.isFinite(Date.parse(mail.lastSuccess)),
       snapshotAt: mail.lastSuccess || null,
@@ -166,6 +168,7 @@ export async function healthView(env, storage, now = Date.now()) {
       priorityHasMore: coverage.priorityHasMore,
       supplementCurrent: coverage.current,
       bodyLimitedCount,
+      bodyExcludedCount,
       limited: coverage.standardHasMore || coverage.priorityHasMore || bodyLimitedCount > 0 || !!coverage.notice,
       notice: coverage.notice,
       standardUrl: "https://mail.google.com/mail/u/" + encodeURIComponent(account.email) + "/#search/" + encodeURIComponent(standardMailQuery),
@@ -282,17 +285,24 @@ export async function healthView(env, storage, now = Date.now()) {
       connected:connection.state==='connected',cache:{lastAttempt:asDate(run?.lastAttempt),lastSuccess:asDate(run?.lastSuccess),error:!!run?.error},
       coverage:{limited:!!run?.notice?.length || !!run?.candidates?.some(candidate=>candidate.phase!=='confirmed')},
       count:run?.candidates?.filter(candidate=>candidate.phase==='confirmed').length || 0});
-    item.guidance='接続と設定の「Drive・メールからGitHubへ自動登録」で認可・実行結果・未確認候補を確認してください';
+    item.cron=asDate(run?.lastScheduledAttempt);
+    item.guidance='「タスク連携」で実行結果と確認待ち候補を確認してください。対応不要の判断は保持され、元情報が変わった場合だけ再確認します';
     sources.push(item);
   }
+  const monitoring = await monitoringView(env,storage,now);
+  monitoring.warning = notificationWarning(monitoring,now);
+  const counts = healthCounts(sources,pending,jobs);
+  if (monitoring.warning) counts.action++;
   return {
     checkedAt: new Date(now).toISOString(),
     externalRequests: 0,
-    monitoring: await monitoringView(env,storage,now),
-    sources,
+    monitoring,
+    sources: sources.map(source => ({...source, category: healthCategory(source)})),
+    counts,
     pending,
     jobs,
     attentionCount:
+      Number(Boolean(monitoring.warning)) +
       sources.filter(
         (s) => !s.test && !["ok", "running", "queued"].includes(s.state),
       ).length +

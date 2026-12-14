@@ -18,7 +18,7 @@ const query = `query($project:ID!, $cursor:String) {
       }
       content {
         ... on DraftIssue { title }
-        ... on Issue { title url }
+        ... on Issue { id title url state updatedAt }
         ... on PullRequest { title url }
       }}
     }
@@ -115,6 +115,7 @@ export async function catalog(config, request, storage, refresh) {
           id: item.id,
           title: item.content?.title || "内容を取得できません",
           url: item.content?.url || null,
+          ...(item.content?.state ? {issue:{id:item.content.id,url:item.content.url,state:item.content.state,updatedAt:item.content.updatedAt}} : {}),
           archived: item.isArchived,
           accessible: !!item.content,
           editable,

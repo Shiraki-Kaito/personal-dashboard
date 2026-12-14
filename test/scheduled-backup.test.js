@@ -20,6 +20,43 @@ const runScheduledBackup = (env, storage, now, snapshot) =>
     async () => env.BACKUP_FIXTURE,
   );
 const key = btoa("a".repeat(32));
+test("保存枠は実一覧の件数を保存し、96件で警告・120件では新規保存しない", async () => {
+  for (const count of [0, 95, 96, 119, 120]) {
+    const f = fixture();
+    for (let index = 0; index < count; index++) f.objects.set(`old-${index}`, "existing");
+    await runScheduledBackup(f.env, f.storage, 1000000, snapshot);
+    const view = await scheduledBackupView(f.env, f.storage, 1000000);
+    assert.deepEqual(view.capacity, {
+      checkedAt: 1000000, count, complete: true, remaining: 120 - count,
+      warning: count >= 96,
+    });
+    assert.equal(f.writes(), count < 120 ? 1 : 0);
+    for (let index = 0; index < count; index++) assert.equal(f.objects.get(`old-${index}`), "existing");
+  }
+});
+test("未確認の保存枠は推測せず、一覧失敗でも前回の件数と確認時刻を保持する", async () => {
+  const f = fixture();
+  assert.equal((await scheduledBackupView(f.env, f.storage)).capacity, null);
+  await runScheduledBackup(f.env, f.storage, 1000000, snapshot);
+  const before = (await scheduledBackupView(f.env, f.storage)).capacity;
+  f.bucket.list = async () => { throw Error("fixture offline"); };
+  await runScheduledBackup(f.env, f.storage, 1000000 + 7 * 3600000, snapshot);
+  const failed = await scheduledBackupView(f.env, f.storage);
+  assert.deepEqual(failed.capacity, before);
+  assert.ok(failed.error);
+  assert.equal(f.writes(), 1);
+});
+test("一覧が途中なら残り枠を断定せず保存を止める", async () => {
+  const f = fixture();
+  f.bucket.list = async () => ({objects: [{key: "partial"}], truncated: true});
+  await runScheduledBackup(f.env, f.storage, 1000000, snapshot);
+  const view = await scheduledBackupView(f.env, f.storage);
+  assert.equal(view.capacity.remaining, null);
+  assert.equal(view.capacity.complete, false);
+  assert.equal(view.capacity.warning, true);
+  assert.ok(view.error);
+  assert.equal(f.writes(), 0);
+});
 test("復号ツールは標準入力の鍵で復号し、既存出力を上書きしない", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "dashboard-backup-cli-"));
   try {
@@ -250,6 +287,10 @@ test("独立した復旧CLIは実際にSQLiteへ保存し再起動で照合す�
     assert.equal(report.restartVerified, true);
     assert.equal(report.externalCalls, 0);
     assert.equal(report.overwriteRejected, true);
+    assert.equal(report.applicationBootVerified, true);
+    assert.equal(report.sourceFilesUnchanged, true);
+    assert.equal(report.unauthenticatedApisDenied.length, 6);
+    assert.deepEqual(report.safety, {automationDisabled:true,registrationResultsUnknown:true,credentialsAbsent:true});
     assert.equal((result.stdout + result.stderr).includes(key), false);
   } finally {
     assert.equal(path.dirname(directory), path.resolve(tmpdir()));
@@ -339,4 +380,16 @@ test("Cron処理の秒単位の揺れで6時間後の保存を7時間後へ繰�
     9 * hour + 10000,
     "RPOは実際の取得時刻を保持",
   );
+});
+
+test('新版の自動保存は下書き・報告件数を照合後に記録し、容量超過では前回成功を保持する',async()=>{
+ const f=fixture(),now=1000000;
+ const content={version:4,documents:{noteDrafts:{records:[{text:'架空下書き'}]},progressReports:{records:[{status:'draft'},{status:'final'}]}}};
+ await runScheduledBackup(f.env,f.storage,now,async()=>content);
+ const first=await scheduledBackupView(f.env,f.storage,now);
+ assert.deepEqual(first.documentCoverage,{version:4,noteDrafts:1,progressReports:2});
+ assert.deepEqual(await openScheduledBackup([...f.objects.values()][0],key),content);
+ await runScheduledBackup(f.env,f.storage,now+6*3600000,async()=>({...content,oversize:'x'.repeat(8*1024*1024)}));
+ const failed=await scheduledBackupView(f.env,f.storage,now+6*3600000);
+ assert.ok(failed.error);assert.equal(failed.lastSuccess,first.lastSuccess);assert.deepEqual(failed.documentCoverage,first.documentCoverage);assert.equal(f.objects.size,1);
 });
