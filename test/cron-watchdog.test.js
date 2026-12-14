@@ -30,3 +30,22 @@ test('専用資格情報は最小状態だけを読み、無認可と変更操�
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.deepEqual(await response.json(), { healthy: true });
 });
+
+
+import {checkCronAlarm,cronAlarmPlan} from "../src/cron-watchdog.js";
+import {nextAlarmAt} from "../src/scheduler.js";
+test("PCなしの停止判定で早いジョブを妨げず、同時刻の再通知を防ぐ",async()=>{
+ const s=memory(),now=1000,at=now+cronMaximumAgeMs+1;
+ await trackCron(s,async()=>{},()=>now);
+ assert.equal(await nextAlarmAt(s,now),at);
+ await s.put("drive:job",{nextBatchAt:now+500});
+ assert.equal(await nextAlarmAt(s,now),now+500);
+ let calls=0;
+ const alert=async()=>{calls++};
+ for(const t of [at-1,at,at+1])await checkCronAlarm(s,alert,t);
+ assert.equal(calls,1);
+ assert.equal((await cronAlarmPlan(s,at+1)).overdue,true);
+ await trackCron(s,async()=>{},()=>at+2);
+ assert.equal((await cronAlarmPlan(s,at+3)).overdue,false);
+ assert.equal(await checkCronAlarm(s,alert,at+3600000),false);
+});

@@ -18,7 +18,11 @@ export function renderTaskBoard(container,items,{board,options,completedOptions,
     const {item,facts}=entry;
     const wrapper=node('article','task-card'+(entry.urgent&&!facts.done?' task-urgent':''));
     const open=node('button','task-card-open');open.type='button';open.disabled=!item.editable||disabled;
-    open.append(node('span','task-title',item.title),node('span','task-meta',(facts.due||'期限なし')+' · '+facts.label+' · '+entry.group));
+    const meta=node('span','task-meta');
+    if(entry.urgency)meta.append(node('span',entry.urgency==='今日まで'?'due-today':'due-late',entry.urgency));
+    meta.append(node('span','task-project',entry.group),node('span','task-state',facts.label));
+    if(!item.editable || !onGroup || !onDue)meta.append(node('span','task-date',facts.due||'期限なし'));
+    open.append(node('span','task-title',item.title),meta);
     open.onclick=()=>onOpen(item.id);wrapper.append(open);
     if(entry.attention)wrapper.append(node('span','task-warning',item.pending?'未同期・詳細で照合':'状態・期限未確認'));
     if(item.editable && onGroup && onDue){

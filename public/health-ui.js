@@ -15,7 +15,7 @@ const labels = {
 };
 const time = (value) =>
   value ? new Date(value).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" }) : "記録なし";
-let busy = false;
+let healthRequest = null;
 function text(tag, value) {
   const node = document.createElement(tag);
   node.textContent = value;
@@ -78,9 +78,13 @@ function appendCoverage(row, coverage) {
     if (link) row.append(link);
   }
 }
-async function refreshHealth() {
-  if (busy) return;
-  busy = true;
+function refreshHealth() {
+  healthRequest ??= loadHealth().finally(()=>{healthRequest=null;});
+  return healthRequest;
+}
+async function loadHealth() {
+
+
   el("healthRefresh").disabled = true;
   el("healthSources").setAttribute("aria-busy", "true");
   for (const button of document.querySelectorAll("#healthSources button,#healthPending button")) button.disabled = true;
@@ -104,6 +108,7 @@ async function refreshHealth() {
       if (monitoring.warning) {
         monitor.querySelector("summary").textContent += " · " + monitoring.warning;
       }
+      if(monitoring.cron) monitor.append(text("p",(monitoring.cron.overdue?"要確認 · ":"")+"毎時処理の最終完走 "+time(monitoring.cron.completedAt)+" ／ 停止判定予定 "+time(monitoring.cron.nextAt)));
       monitor.append(text("p",monitoring.limits));
       if(monitoring.coverage){
         const coverage=document.createElement('details');
@@ -133,6 +138,7 @@ async function refreshHealth() {
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
         if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
         monitor.append(text('p','バックアップ用Google：'+(backup.drive?.email || '未接続')));
+        if(backup.downloadable && backup.drive?.connected) monitor.append(generationPanel());
         if(backup.folder)monitor.append(text('p','保存先：'+backup.folder.name+(backup.folder.ready?'':'（作成結果の確認待ち）')));
       }
       if(monitoring.recovery){
@@ -275,7 +281,7 @@ async function refreshHealth() {
     el("healthSummary").textContent =
       error.message + "。表示中の情報は最新とは限りません。";
   } finally {
-    busy = false;
+
     el("healthRefresh").disabled = false;
     el("healthSources").setAttribute("aria-busy", "false");
     for (const button of document.querySelectorAll("#healthSources button,#healthPending button")) {
@@ -284,6 +290,15 @@ async function refreshHealth() {
   }
 }
 el("healthRefresh").onclick = refreshHealth;
+el("openRecoveryStatus").onclick=async()=>{
+  document.dispatchEvent(new CustomEvent("dashboard:settings-page",{detail:"status"}));
+  await refreshHealth();
+  const section=el("securityMonitoring");
+  if(section) section.open=true;
+  const target=section?.querySelector("summary") || el("healthRefresh");
+  target.focus();
+  target.scrollIntoView({block:"nearest"});
+};
 // 設定を開いた時だけ読む。通常のホーム表示で診断用の通信を増やさない。
 new MutationObserver(() => {
   if (el("settingsDialog").open) refreshHealth();
@@ -291,3 +306,38 @@ new MutationObserver(() => {
   attributes: true,
   attributeFilter: ["open"],
 });
+
+
+function generationPanel(){
+  const panel=document.createElement("section");
+  const button=text("button","保存世代と整理候補を確認");
+  button.type="button";
+  button.className="button button-small";
+  const result=document.createElement("div");
+  result.setAttribute("aria-live","polite");
+  button.onclick=async()=>{
+    button.disabled=true;
+    result.replaceChildren(text("p","Driveの保存世代を確認中…"));
+    try{
+      const response=await fetch("/api/security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"generations"})});
+      const plan=await response.json();
+      if(!response.ok)throw Error(plan.error || "保存世代を確認できません");
+      result.replaceChildren(text("p","空き "+plan.remaining+"件 ／ 判定外 "+plan.other+"件。直近7日・各日の最新・最終照合分を保持。復元できるコピーを確保してからDriveで整理してください。自動削除はしません。"));
+      for(const keep of [false,true]){
+        const rows=plan.rows.filter(row=>row.keep===keep);
+        const group=document.createElement("details");
+        const size=rows.reduce((sum,row)=>sum+row.bytes,0);
+        group.append(text("summary",(keep?"保持推奨":"整理候補")+" "+rows.length+"件 · "+(size/1048576).toFixed(1)+" MiB"));
+        for(const row of rows){
+          const link=text("a",time(row.created)+" ↗");
+          link.href=row.url;link.target="_blank";link.rel="noopener noreferrer";
+          const line=document.createElement("p");line.append(link);group.append(line);
+        }
+        result.append(group);
+      }
+    }catch(error){result.replaceChildren(text("p",error.message));}
+    finally{button.disabled=false;}
+  };
+  panel.append(button,result);
+  return panel;
+}

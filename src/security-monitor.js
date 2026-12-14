@@ -11,6 +11,7 @@ const retentionMs = 7 * cooldownMs;
 // Gmailは更新・本人照合・送信の各8秒に、状態保存の余裕を加える。
 const deliveryTimeoutMs = 30_000;
 const rules = {
+  cronStopped: {threshold:1, label:'毎時処理の完走を150分以上確認できません。取得状況を確認してください'},
   denied: {threshold:20, label:'認証・認可の拒否が増加しています'},
   volume: {threshold:300, label:'APIの取得回数が増加しています'},
   server: {threshold:5, label:'サーバーエラーが続いています'},
@@ -60,7 +61,8 @@ export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=
   const gmail=env.SECURITY_ALERTS_ENABLED==='true' && env.SECURITY_ALERT_PROVIDER==='gmail' && (await gmailNotificationStatus(env,storage)).connected;
   if (env.SECURITY_ALERT_PROVIDER==='gmail' ? !gmail : !configured(env)) return;
   if(!onlyTest && state.lastDeliveryAttempt && now-state.lastDeliveryAttempt<60*minute)return;
-  const alert = state.alerts.find(item=>item.status==='pending' && item.nextAt<=now && (!onlyTest || item.kind==='test'));
+  const due = state.alerts.filter(item=>item.status==='pending' && item.nextAt<=now && (!onlyTest || item.kind==='test'));
+  const alert = due.find(item=>item.kind==="cronStopped") || due[0];
   if (!alert) return;
   // 外部送信の直前に結果不明を保存。再起動・応答消失で無条件に再送しない。
   alert.status='unknown'; alert.attempts++; alert.lastAttempt=now;state.lastDeliveryAttempt=now;

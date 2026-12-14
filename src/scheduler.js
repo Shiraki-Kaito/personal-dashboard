@@ -1,3 +1,4 @@
+import { cronAlarmPlan } from "./cron-watchdog.js";
 import { nextSlackAlarmAt } from "./slack.js";
 import { refreshDrive } from "./drive.js";
 
@@ -29,6 +30,7 @@ export async function nextAlarmAt(storage, now = Date.now()) {
     storage.get("automation:run"),
   ]);
   const candidates = [
+    (await cronAlarmPlan(storage,now))?.nextAt,
     session?.expires,
     flow?.expires,
     job?.nextBatchAt,

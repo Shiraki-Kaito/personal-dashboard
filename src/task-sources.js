@@ -36,7 +36,9 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
     const entries = (group.entries || []).filter((entry) =>
       accountIds.includes(entry.accountId),
     );
+    const mismatched = timing && (timing.accountId !== sources[0].accountId || !timing.messageId || timing.messageId !== sources[0].messageId);
     const ready =
+      !mismatched &&
       sources.length === 1 &&
       !group.pending &&
       !group.chronologyUncertain &&
@@ -76,6 +78,7 @@ export async function mailTaskCandidates(home, accountIds, now = Date.now()) {
       reason: ready
         ? "最新の明確な依頼と確定期限"
         : [
+            mismatched && "確定期限の元メールと現在の依頼が一致しません",
             sources.length !== 1 && "複数のメールの依頼関係を確認してください",
             (group.pending || group.chronologyUncertain) &&
               "最新案内・処理状況の確認が必要です",
@@ -124,7 +127,7 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
     const conflicting = entries.some(
       (item) =>
         item.fact.date === fact.date &&
-        (item.fact.kind !== fact.kind || item.fact.personal !== fact.personal),
+        (item.fact.kind !== fact.kind || item.fact.personal !== fact.personal || (item.fact.due || null) !== (fact.due || null)),
     );
     const ready =
       source.status === "read" &&
@@ -180,7 +183,7 @@ export async function driveTaskCandidates(sources, now = Date.now()) {
                   check.taskKey?.normalize("NFKC").toLowerCase() === key,
               ),
             ) && "同じ作業の確認事項があります",
-            conflicting && "同じ日の状態・担当者が食い違っています",
+            conflicting && "同じ日の状態・担当者・期限が食い違っています",
             !fact.date && "記録日が確認できません",
             fact.date > today(now) && "未来の日付の記録です",
             Date.parse(fact.date) < now - recentMs &&

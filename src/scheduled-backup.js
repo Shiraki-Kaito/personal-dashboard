@@ -271,3 +271,27 @@ export async function downloadSavedBackup(
     throw new InputError("バックアップの照合に失敗しました");
   return text;
 }
+
+// 日本時間で直近7日を全件、以降は日ごとの最新と照合済み世代を保護。
+export function generationPlan(list, state, now) {
+  if (list.truncated || state?.pending || !state?.lastObject?.key)
+    throw new InputError("一覧または直近の保存照合が未完了です");
+  const valid = list.objects.filter(f => f.managed && Number.isSafeInteger(f.created) &&
+    f.created > 0 && f.created <= now && Number.isSafeInteger(f.bytes) && f.bytes > 0);
+  if (!valid.some(f => f.key === state.lastObject.key))
+    throw new InputError("直近の照合済みファイルが見つかりません");
+  const days = new Set();
+  const rows = valid.sort((a,b) => b.created-a.created).map(f => {
+    const day = new Date(f.created + 9*3600000).toISOString().slice(0,10);
+    const keep = f.key === state.lastObject.key || now-f.created <= 7*86400000 || !days.has(day);
+    days.add(day);
+    return {created:f.created,bytes:f.bytes,keep,url:"https://drive.google.com/open?id="+encodeURIComponent(f.key)};
+  });
+  return {rows,other:list.objects.length-rows.length,remaining:Math.max(0,maximumObjects-list.objects.length)};
+}
+export async function backupGenerations(env,storage) {
+  const bucket = await createBackupDriveDestination(env,storage);
+  const state = await storage.get(stateKey);
+  if (state?.lastObject?.scope !== bucket.scope) throw new InputError("保存先の照合が必要です");
+  return generationPlan(await bucket.list(),state,Date.now());
+}

@@ -9,7 +9,8 @@ export function taskPresentation(items, board, options=[], completedOptions, now
     const attention=!!item.pending || !item.fieldsComplete;
     const lane=facts.done?'done':plan.lane;
     const urgent=!!facts.due && facts.due<=today;
-    return {item,facts,...plan,group:plan.group||'未分類',lane,attention,urgent,
+    const urgency = facts.done || !facts.due ? "" : facts.due < today ? "期限超過" : facts.due === today ? "今日まで" : "";
+    return {item,facts,urgency,...plan,group:plan.group||'未分類',lane,attention,urgent,
       focused:!facts.done && !item.archived && item.accessible && lane==='active' && (plan.focus||urgent),
       rank:attention?0:urgent?1:plan.focus?2:3};
   }).sort((a,b)=>a.rank-b.rank||(a.facts.due||'9999').localeCompare(b.facts.due||'9999')||a.item.title.localeCompare(b.item.title,'ja'));

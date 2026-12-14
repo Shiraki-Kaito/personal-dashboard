@@ -29,3 +29,40 @@ test("KITの保存履歴と期間外件数を分離し、開始日当日を期�
   assert.equal(result.beforeRange,1);
   assert.equal(result.lastReceived,0);
 });
+
+
+import {generationPlan} from "../src/scheduled-backup.js";
+test("保存世代は直近、日別最新、照合済み、対象外を整理候補にしない",()=>{
+ const now=Date.UTC(2026,11,12),state={lastObject:{key:"a"}};
+ const list={objects:["a","b","c","d","e"].map((key,i)=>({key,created:i===4?now:now-9*86400000+i,managed:i!==3,bytes:99}))};
+ const plan=generationPlan(list,state,now);
+ assert.deepEqual(plan.rows.filter(r=>!r.keep).map(r=>r.url.split("=")[1]),["b"]);
+ assert.equal(plan.other,1);
+ assert.throws(()=>generationPlan({...list,truncated:true},state,now));
+ assert.throws(()=>generationPlan(list,{...state,pending:{}},now));
+ assert.throws(()=>generationPlan(list,{lastObject:{key:"missing"}},now));
+});
+
+
+import {possibleDuplicate} from "../src/task-registration.js";
+import {driveTaskCandidates} from "../src/task-sources.js";
+test("案件改名後の同じメールと表記揺れを止め、同一資料の別作業を許す",()=>{
+ const mail={title:"ABC  提出",sourceUrl:"https://example.test/mail",kind:"mail"};
+ const existing={title:"旧名",body:"根拠: "+mail.sourceUrl};
+ assert.equal(possibleDuplicate(existing,mail),true);
+ assert.equal(possibleDuplicate({title:"ａｂｃ 提出"},mail),true);
+ assert.equal(possibleDuplicate(existing,{...mail,kind:"drive"}),false);
+});
+test("同日の資料で期限が異なる本人作業は確認待ち",async()=>{
+ const inputs=["2026-12-16","2026-12-18"].map((due,i)=>({id:"s"+i,status:"read",facts:[{date:"2026-12-14",kind:"next",personal:true,taskKey:"draft",text:"案を作成",due}]}));
+ const [task]=await driveTaskCandidates(inputs,Date.UTC(2026,11,14));
+ assert.equal(task.ready,false);
+ assert.match(task.reason,/期限/);
+});
+
+
+import {assertBackupEnvelope} from "../public/backup-format.js";
+test("手動復元は自動保存と復旧鍵を区別して送信前に停止",()=>{
+ assert.throws(()=>assertBackupEnvelope({format:"personal-dashboard-scheduled-backup"}),/自動保存/);
+ assert.throws(()=>assertBackupEnvelope({format:"personal-dashboard-recovery-key"}),/復旧鍵/);
+});

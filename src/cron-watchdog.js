@@ -32,3 +32,25 @@ export async function cronWatchdog(request, env, storage, now = Date.now()) {
   const healthy = cronHealthy(await storage.get(cronHeartbeatKey), now);
   return reply(healthy ? 200 : 503, healthy);
 }
+
+
+const lastAlarmCheckKey = "monitor:last-cron-alarm-check";
+const retryInterval = 60 * 60_000;
+export async function cronAlarmPlan(storage,now=Date.now()){
+  const record=await storage.get(cronHeartbeatKey);
+  const reference=record?.completedAt ?? record?.startedAt;
+  if(!Number.isSafeInteger(reference)) return null;
+  const checked=await storage.get(lastAlarmCheckKey);
+  const threshold=reference > now ? now : reference+cronMaximumAgeMs+1;
+  const nextAt=Number.isSafeInteger(checked) && checked<=now ? Math.max(threshold,checked+retryInterval) : threshold;
+  return {nextAt, completedAt:record.completedAt ?? null, overdue:now>=threshold};
+}
+
+// 同じDO内で直列実行。通常Cronの成功を代記せず、停止中も通知待ちを処理する。
+export async function checkCronAlarm(storage,notify,now=Date.now()){
+  const plan=await cronAlarmPlan(storage,now);
+  if(!plan || now<plan.nextAt)return false;
+  await storage.put(lastAlarmCheckKey,now);
+  await notify();
+  return true;
+}

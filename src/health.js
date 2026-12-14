@@ -1,5 +1,6 @@
 import { connectionView } from "./automation-connection.js";
 import { projectsFrom } from "./catalog.js";
+import { cronAlarmPlan } from "./cron-watchdog.js";
 import { monitoringView } from "./security-monitor.js";
 import { displayAccounts } from "./agenda-labels.js";
 import { upcomingCalendarView } from "./agenda-calendar.js";
@@ -290,6 +291,7 @@ export async function healthView(env, storage, now = Date.now()) {
     sources.push(item);
   }
   const monitoring = await monitoringView(env,storage,now);
+  monitoring.cron = await cronAlarmPlan(storage,now);
   monitoring.warning = notificationWarning(monitoring,now);
   const counts = healthCounts(sources,pending,jobs);
   if (monitoring.warning) counts.action++;

@@ -538,6 +538,7 @@ test("メールの明確な依頼だけを選び、受付済み・古い情報�
     proposalTimings: [
       {
         accountId: "a",
+        messageId: "m",
         kind: "deadline",
         confirmed: true,
         date: "2026-12-01",
@@ -553,6 +554,9 @@ test("メールの明確な依頼だけを選び、受付済み・古い情報�
     groups: [group],
   };
   assert.equal((await mailTaskCandidates(home, ["a"], now))[0].ready, true);
+  group.proposalTimings[0].messageId = "older";
+  assert.equal((await mailTaskCandidates(home, ["a"], now))[0].ready, false);
+  group.proposalTimings[0].messageId = "m";
   group.currentSources[0].suggestion.hasReceiptStatement = true;
   assert.equal((await mailTaskCandidates(home, ["a"], now))[0].ready, false);
   group.caseState.status = "hold";

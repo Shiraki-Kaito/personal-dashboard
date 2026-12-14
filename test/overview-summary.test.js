@@ -14,3 +14,10 @@ test('終了した予定を除き、終日と日本時間を表示する',()=>{
 test('空の情報を正常・接続済みと扱わず、取得状況へ誘導する',()=>{
  const result=overviewSummary({});assert.match(result.tasks.hint,/取得状況/);assert.match(result.calendar.hint,/取得状況/);assert.equal(result.mail.hint,'メールは未接続');assert.match(result.drive.hint,/取得状況/);
 });
+
+
+test('ホームには確認理由と各チームの実際の次の作業または更新者を出す',()=>{
+ const view=overviewSummary({tasks:[{category:"priority",title:"提出",reasons:["今日が期限"]}],drive:{groups:{highlighted:[{name:"A",nextAction:"下書き"},{name:"B",latest:{lastModifiedBy:"担当者",name:"資料"}}]}}});
+ assert.deepEqual(view.tasks.lines,["今日が期限 · 提出"]);
+ assert.deepEqual(view.drive.lines,["A · 下書き","B · 担当者 · 資料"]);
+});

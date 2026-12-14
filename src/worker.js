@@ -3,13 +3,13 @@ import {registrationToken} from './task-token.js';
 import {lifeTaskApi} from './life-task-sync.js';
 import {lifeView,lifeOperation,runLife} from './life.js';
 import {taskBoard} from './task-board.js';
-import { cronWatchdog, trackCron } from './cron-watchdog.js';
+import { checkCronAlarm, cronWatchdog, trackCron } from './cron-watchdog.js';
 import { manualKit } from "./kit-manual.js";
 import { runRecoveryMaintenance } from './recovery-maintenance.js';
 import { backupDriveConnect, disconnectBackupDrive } from './backup-drive-auth.js';
 import { importKit } from './kit-ingest.js';
 import { createBackupFolder } from './backup-drive.js';
-import { saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
+import { backupGenerations, saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
@@ -172,6 +172,10 @@ export class Dashboard extends DurableObject {
           await tx.delete("agenda:flow");
       });
       try {
+        await checkCronAlarm(this.ctx.storage,async()=>{
+          await recordMonitorSignal(this.ctx.storage,"cronStopped");
+          await deliverSecurityAlert(this.env,this.ctx.storage);
+        });
         const job = await this.ctx.storage.get("drive:job");
         const recovery = await this.ctx.storage.get("drive:recovery");
         if (
@@ -393,6 +397,7 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if(action==='security' && request.method==='POST') {
+        if(input.action==='generations')return Response.json(await backupGenerations(this.env,storage));
         if(input.action==='saveBackupNow'){return Response.json({backup:await saveBackupNow(this.env,storage)});}
         if(input.action==='downloadBackup'){return new Response(await downloadSavedBackup(this.env,storage),{headers:{'Content-Type':'application/json','Content-Disposition':'attachment; filename="personal-dashboard-scheduled-backup.json"'}});}
         if(input.action==='createBackupFolder'){await createBackupFolder(this.env,storage);return Response.json(await monitoringView(this.env,storage));}

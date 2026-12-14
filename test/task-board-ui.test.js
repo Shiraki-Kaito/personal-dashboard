@@ -55,3 +55,10 @@ test('案件と期限はカード内で変更でき、独自案件を維持し�
   assert.equal(nodes.find(node=>node.attributes['aria-label']==='bの期限').disabled,true);
  }finally{globalThis.document=previous;}
 });
+
+
+import {taskPresentation} from "../public/task-presentation.js";
+test("期限ラベルは日本時間で日付を切り替え、完了済みと未取得には付けない",()=>{
+ const rows=taskPresentation([item("today","2026-12-15"),item("late","2026-12-14"),{...item("done","2026-12-10"),status:"done"},{...item("unknown","2026-12-10"),fieldsComplete:false}],{},[],["done"],Date.parse("2026-12-14T15:00:00Z"));
+ assert.deepEqual(Object.fromEntries(rows.map(r=>[r.item.id,r.urgency])),{today:"今日まで",late:"期限超過",done:"",unknown:""});
+});

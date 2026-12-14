@@ -44,12 +44,12 @@ test('保存件数は全ページを照合し、重複ページを成功にし�
   const parsed=new URL(url);
   if(parsed.pathname==='/drive/v3/files' && !options.method){
    pages++;
-   return parsed.searchParams.has('pageToken')?Response.json({files:[{id:'last'}]}):Response.json({files:Array.from({length:100},(_,i)=>({id:'item_'+i})),nextPageToken:'next'});
+   return parsed.searchParams.has('pageToken')?Response.json({files:[{id:'last',ownedByMe:true,shared:false,name:'backup-2026-12-14T08-00-00.123Z.json',mimeType:'application/json',appProperties:{backupPurpose:'personal-dashboard-encrypted-backup-v1'}}]}):Response.json({files:Array.from({length:100},(_,i)=>({id:'item_'+i})),nextPageToken:'next'});
   }
   return f.send(url,options);
  };
  const destination=await createBackupDriveDestination(env,f.storage,paged);
- assert.equal((await destination.list()).objects.length,101);assert.equal(pages,2);
+ const rows=(await destination.list()).objects;assert.equal(rows.length,101);assert.equal(rows.at(-1).managed,true);assert.equal(rows[0].managed,false);assert.equal(pages,2);
  const duplicate=async(url,options)=>new URL(url).pathname==='/drive/v3/files'?Response.json({files:[{id:'duplicate'}],nextPageToken:'same'}):f.send(url,options);
  await assert.rejects((await createBackupDriveDestination(env,f.storage,duplicate)).list());
 });

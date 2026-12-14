@@ -85,3 +85,10 @@ GitHub 側の起動が大幅に遅れたため、本人のログオン中は Win
 Node 24.22.3 以上の24系と GitHub CLI の認証がある状態で scripts/install-watchdog-fallback.ps1 -NodePath (Get-Command node.exe).Source を一度実行。停止には Disable-ScheduledTask -TaskName PersonalDashboard-Watchdog-Fallback を使う。PC 休止中、CLI 認証切れ、Actions 停止中は補えない。履歴確認と起動の間に定期処理が始まると二重に監視する可能性がある。監視は読み取りのみ。従来の利用分に加え補助起動分も共有枠を消費する。追加予算は変更しない。
 
 補助タスクから監視成功を確認し、直後の再実行は抑止された。GitHub 自体のスケジュール遅延が解消したことを意味しない。
+
+
+## Cron が止まったときの補助通知
+
+既存の Durable Object の Alarm 予約に、最終完走から150分を超える時点を加える。先に期限を迎える作業を優先する。未完走が続く場合は1時間ごとに判定し、同種通知の24時間抑止、結果不明の自動再送停止を維持する。完走時刻は通常の Cron だけが更新する。取得状況の「セキュリティ・障害通知」で判定予定と最終完走を確認する。
+
+PC のログオンは不要。Cloudflare・保存層・Gmail が同時に停止した場合に備え、別系統の GitHub Actions も維持する。Alarm の遅延・同時障害を含む到達期限は保証しない。ロックダウン中は実行しない。

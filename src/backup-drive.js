@@ -134,7 +134,7 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
         const params = new URLSearchParams({
           q: "'" + folder.id + "' in parents and trashed = false",
           pageSize: "100",
-          fields: "nextPageToken,incompleteSearch,files(id)",
+          fields: "nextPageToken,incompleteSearch,files(id,name,size,createdTime,mimeType,shared,ownedByMe,appProperties)",
           spaces: "drive",
         });
         if (pageToken) params.set("pageToken", pageToken);
@@ -147,9 +147,14 @@ export async function createBackupDriveDestination(env, storage, send = fetch) {
             objects.some((value) => value.key === file.id)
           )
             throw new InputError("バックアップ一覧が不整合です");
-          objects.push({ key: file.id });
+          const managed = file.ownedByMe === true && file.shared === false &&
+            file.mimeType === "application/json" && file.appProperties?.backupPurpose === marker &&
+            /^backup-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.json$/.test(file.name);
+          objects.push({ key: file.id, managed, created: Date.parse(file.createdTime), bytes: Number(file.size) });
         }
         pageToken = result.nextPageToken;
+        if (pageToken && (typeof pageToken !== "string" || pages.size >= 9))
+          throw new InputError("バックアップ一覧の取得範囲を確認してください");
         if (pageToken && pages.has(pageToken))
           throw new InputError("バックアップのページ取得が不整合です");
         pages.add(pageToken);

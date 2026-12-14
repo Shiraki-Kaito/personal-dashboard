@@ -94,6 +94,20 @@ export function registrationBody(candidate, operationId) {
     `<!-- personal-dashboard-task:${operationId} -->`,
   ].join("\n\n");
 }
+// 比較にだけ正規化を使い、元のタイトルは変更しない。
+function comparableTitle(value) {
+  return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu, " ");
+}
+
+export function possibleDuplicate(content,candidate) {
+  if (content?.title?.normalize("NFKC").trim() === candidate.title.normalize("NFKC").trim()) return true;
+  if (!["mail","drive"].includes(candidate.kind)) return false;
+  if (content?.title && comparableTitle(content.title) === comparableTitle(candidate.title)) return true;
+  // 案件名が変わっても同じメールは確認待ち。議事録は1資料に複数の作業があり得る。
+  return candidate.kind === "mail" && !!candidate.sourceUrl &&
+    !!content?.body?.split(/\r?\n/).includes("根拠: " + candidate.sourceUrl);
+}
+
 // 呼び出し元のDO直列化が必要。結果不明のcreateは再送せず、照合のみ行う。
 export async function registerCandidate(
   storage,
@@ -170,8 +184,7 @@ export async function registerCandidate(
   if (
     inventory.some(
       (item) =>
-        item.content?.title?.normalize("NFKC").trim() ===
-        candidate.title.normalize("NFKC").trim(),
+        possibleDuplicate(item.content, candidate),
     )
   )
     return { phase: "duplicate-review" };

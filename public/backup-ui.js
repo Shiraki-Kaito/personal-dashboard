@@ -1,6 +1,6 @@
 import { sessionFetch as fetch } from "./session-connection.js";
 import { confirmAction } from "./confirm.js";
-import { assertBackupEnvelope } from "./backup-format.js?v=documents4";
+import { assertBackupEnvelope } from "./backup-format.js?v=recovery5";
 import {encryptBackup,decryptBackup,isEncryptedBackup,maximumEncryptedBytes,maximumPlaintextBytes} from './backup-crypto.js';
 const fileInput = document.getElementById("backupFile"),
   status = document.getElementById("backupStatus"),
@@ -46,6 +46,7 @@ fileInput.onchange = async () => {
   try {
     if (file.size > maximumEncryptedBytes) throw Error("暗号化ファイルの上限12MiBを超えています");
     let candidate = JSON.parse(await file.text());
+    if(candidate?.format === 'personal-dashboard-scheduled-backup' || candidate?.format === 'personal-dashboard-recovery-key') assertBackupEnvelope(candidate);
     if(isEncryptedBackup(candidate)) candidate=JSON.parse(await decryptBackup(candidate,passphrase.value));
     else if(file.size>maximumPlaintextBytes)throw Error('JSONの上限8MiBを超えています');
     assertBackupEnvelope(candidate);
