@@ -19,7 +19,7 @@ const rules = {
   volume: {threshold:300, label:'APIの取得回数が増加しています'},
   server: {threshold:5, label:'サーバーエラーが続いています'},
   scheduled: {threshold:1, label:'定期処理に失敗しました'},
-  backupCapacity: {threshold:1, label:'バックアップの保存枠を確認してください。上限で新規保存が停止します'},
+  backupCapacity: {threshold:1, label:'バックアップの保存枠を確認してください。空き枠を確保できないと新規保存が停止します'},
   test: {threshold:1, label:'通知経路の検証です'},
 };
 async function load(storage, now) {

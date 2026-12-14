@@ -393,3 +393,73 @@ test('新版の自動保存は下書き・報告件数を照合後に記録し�
  const failed=await scheduledBackupView(f.env,f.storage,now+6*3600000);
  assert.ok(failed.error);assert.equal(failed.lastSuccess,first.lastSuccess);assert.deepEqual(failed.documentCoverage,first.documentCoverage);assert.equal(f.objects.size,1);
 });
+
+
+const hour = 3600000;
+const fullTime = Date.UTC(2026,11,15);
+const versionFour = async()=>({version:4,documents:{noteDrafts:{records:[]}}});
+async function fullDrive() {
+  const f=fixture();
+  f.env.BACKUP_RETENTION_MODE="trash-cron-v1";
+  await runScheduledBackup(f.env,f.storage,fullTime-6*hour,versionFour);
+  const [[latest,encrypted]] = f.objects;
+  const old=fullTime-10*24*hour;
+  const rows=[{key:latest,created:fullTime-6*hour,trigger:"cron"}];
+  for(let i=0;i<119;i++){
+    const id="old-"+i;
+    f.objects.set(id,encrypted);
+    rows.push({key:id,created:old+i,trigger:i===0?"manual":"cron",protected:i===1});
+  }
+  f.bucket.list=async()=>({truncated:false,objects:rows.filter(row=>f.objects.has(row.key))
+    .map(row=>({...row,managed:true,bytes:encrypted.length}))});
+  const moved=[];
+  f.bucket.trash=async row=>{moved.push(row.key);f.objects.delete(row.key);};
+  return {...f,latest,moved,rows};
+}
+test("満杯時は前回の候補なしを再評価し、保護分を残して同じ実行で保存・再照合",async()=>{
+  const f=await fullDrive();
+  await f.storage.put("security:backup-retention",{snapshotAt:fullTime-6*hour});
+  await runScheduledBackup(f.env,f.storage,fullTime,versionFour);
+  assert.deepEqual(f.moved,["old-2"]);
+  assert.equal(f.objects.size,120);
+  assert.ok(f.objects.has(f.latest));
+  const view=await scheduledBackupView(f.env,f.storage,fullTime);
+  assert.equal(view.lastSuccess,fullTime);
+  assert.equal(view.error,null);
+  assert.equal(view.capacity.remaining,1);
+  assert.equal(view.retention.movedAt,fullTime);
+  assert.equal(f.writes(),2);
+});
+test("満杯でも上限時間・保護・移動間隔・暗号化・手動操作の制約を維持",async()=>{
+  for(const mode of ["manual","protected","stale","recent","pending","corrupt","snapshot","reserve"]){
+    const f=await fullDrive();
+    if(mode==="protected")for(const row of f.rows)row.protected=true;
+    if(mode==="recent")await f.storage.put("security:backup-retention",{movedAt:fullTime-6*hour+1});
+    if(mode==="pending")await f.storage.put("security:backup-retention",{pending:true});
+    if(mode==="corrupt")f.objects.set(f.latest,"broken");
+    if(mode==="reserve")f.bucket.reserve=async()=>{throw Error("offline")};
+    const at=mode==="stale"?fullTime+6*hour:fullTime;
+    await executeScheduledBackup(f.env,f.storage,at,mode==="snapshot"?async()=>{throw Error("failed")}:versionFour,
+      async()=>f.bucket,mode==="manual");
+    assert.deepEqual(f.moved,[],mode);
+    assert.equal(f.writes(),1,mode);
+    assert.ok((await scheduledBackupView(f.env,f.storage,at)).error,mode);
+  }
+});
+test("満杯から移動後に一覧が変化した場合や応答喪失時は保存と連続移動を止める",async()=>{
+  for(const lost of [true,false]){
+    const f=await fullDrive();
+    const move=f.bucket.trash;
+    f.bucket.trash=async row=>{
+      await move(row);
+      if(lost)throw Error("unknown");
+      f.rows[0].key="changed";
+      f.objects.set("changed","new");
+    };
+    await runScheduledBackup(f.env,f.storage,fullTime,versionFour);
+    assert.ok((await scheduledBackupView(f.env,f.storage,fullTime)).error);
+    assert.equal(f.writes(),1);
+    assert.deepEqual(f.moved,["old-2"]);
+    assert.equal((await f.storage.get("security:backup-retention")).pending,lost);
+  }
+});

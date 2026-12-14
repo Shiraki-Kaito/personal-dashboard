@@ -13,6 +13,7 @@ const intervalMs = 6 * 60 * 60_000;
 const cronSlotMs = 60 * 60_000;
 const retryMs = 60 * 60_000;
 const maximumObjects = 120;
+const recoveryWindowMs = 12 * 60 * 60_000;
 const dayMs = 86400000;
 const retentionKey = "security:backup-retention";
 const retentionEnabled = env => env.BACKUP_RETENTION_MODE==="trash-cron-v1";
@@ -115,7 +116,7 @@ export async function scheduledBackupView(env, storage, now = Date.now()) {
     downloadable: !!state?.lastObject,
     stale:
       !Number.isFinite(state?.lastSuccess) ||
-      now - state.lastSuccess >= 12 * 60 * 60_000 ||
+      now - state.lastSuccess >= recoveryWindowMs ||
       state.lastSuccess > now,
     intervalHours: 6,
     maximumObjects,
@@ -172,7 +173,7 @@ export async function runScheduledBackup(
     if (state.pending && state.pending.scope !== bucket.scope)
       throw Error("Backup destination changed");
     if (!state.pending) {
-      // 既存コピーを勝手に消さない。上限到達時は保存を止めて本人に整理を求める。
+      // 完全な一覧で上限ちょうどの場合だけ、通常Cronが保存前の整理を試せる。
       const listed = await bucket.list();
       if (Array.isArray(listed.objects)) {
         // 保存前に実際に照合した件数だけを記録する。取得失敗では前回値を保持する。
@@ -188,7 +189,8 @@ export async function runScheduledBackup(
       if (
         listed.truncated ||
         !Array.isArray(listed.objects) ||
-        listed.objects.length >= maximumObjects
+        listed.objects.length > maximumObjects ||
+        (listed.objects.length === maximumObjects && (manual || initialProbe || !retentionEnabled(env)))
       )
         throw Error("Backup retention review required");
       const contents = await snapshot(env, storage);
@@ -196,7 +198,7 @@ export async function runScheduledBackup(
         contents,
         env.BACKUP_ENCRYPTION_KEY,
       );
-      state.pending = {
+      const pending = {
         key: await bucket.reserve(),
         scope: bucket.scope,
         digest: await digest(ciphertext),
@@ -208,6 +210,20 @@ export async function runScheduledBackup(
             ? "cron-verification"
             : "cron",
       };
+      if (listed.objects.length === maximumObjects) {
+        // 暗号化とID予約が済んでから、前回の照合済みコピーを残して空きを確保する。
+        if (!pending.documentCoverage || listed.objects.some(row=>row.key===pending.key))
+          throw Error("New snapshot not ready");
+        const removed = await applyRetention(env, storage, now, async()=>bucket, listed);
+        if (!removed) throw Error("No safe retention candidate");
+        const after = await bucket.list();
+        const expected = new Set(listed.objects.map(row=>row.key));
+        if (!expected.delete(removed) || after.truncated || after.objects.length !== maximumObjects-1 ||
+            !after.objects.every(row=>expected.delete(row.key)) || expected.size)
+          throw Error("Backup inventory changed");
+        state.capacity = {...state.capacity,count:after.objects.length,remaining:1};
+      }
+      state.pending = pending;
       await storage.put(stateKey, state);
       try {
         await bucket.put(state.pending.key, ciphertext, state.pending.trigger);
@@ -313,15 +329,22 @@ export async function backupGenerations(env,storage) {
 
 // 破壊的操作は承認後の専用設定に限定。毎回1件だけ処理し、応答喪失は再送しない。
 export async function retainBackups(env,storage,now=Date.now(),destination=createBackupDriveDestination){
+  return applyRetention(env,storage,now,destination);
+}
+
+async function applyRetention(env,storage,now,destination,fullList){
   if(!retentionEnabled(env) || env.SECURITY_LOCKDOWN==="true" || env.AUTOMATIC_BACKUP_ENABLED!=="true")return;
   const state=await storage.get(stateKey);
   const last=await storage.get(retentionKey);
   if(last?.pending || !state?.lastObject || state.pending || state.error || state.lastObject.trigger!=="cron" ||
-    !Number.isFinite(state.lastSuccess) || now<state.lastSuccess || now-state.lastSuccess>intervalMs ||
-    last?.movedAt>now-intervalMs || last?.snapshotAt===state.lastSuccess)return;
+    !Number.isFinite(state.lastSuccess) || now<state.lastSuccess ||
+    last?.movedAt>now-intervalMs)return;
+  const age=now-state.lastSuccess;
+  // 満杯時は前回保存直後の「候補なし」を再評価する。復旧目標を過ぎたら本人確認を待つ。
+  if(fullList ? age>=recoveryWindowMs : (age>intervalMs || last?.snapshotAt===state.lastSuccess))return;
   const bucket=await destination(env,storage);
   if(state.lastObject.scope!==bucket.scope)throw new InputError("保存先が変わりました");
-  const list=await bucket.list();
+  const list=fullList ?? await bucket.list();
   const plan=generationPlan(list,state,now);
   const target=plan.rows.filter(row=>row.automatic).at(-1);
   // 0件でもCronの判定を残す。同じ保存世代を毎時読み直さない。
@@ -349,4 +372,5 @@ export async function retainBackups(env,storage,now=Date.now(),destination=creat
   await storage.put(retentionKey,{...audit,pending:true});
   await bucket.trash(row);
   await storage.put(retentionKey,{...audit,movedAt:now});
+  return id;
 }

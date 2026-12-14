@@ -133,7 +133,7 @@ async function loadHealth() {
           const capacity=backup.capacity;
           monitor.append(text('p','保存前の確認：'+capacity.count+'件'+(capacity.complete?'':'以上')+' ／ 上限 '+backup.maximumObjects+'件 ／ 確認 '+time(capacity.checkedAt)));
           monitor.append(text('p',capacity.complete?'その時点の空き '+capacity.remaining+'件。保存後・外部での変更はこの件数に含みません。':'一覧が未完了のため、残り枠は確認できません。'));
-          if(capacity.warning)monitor.append(text('p','要確認：バックアップ保存枠が少ないか、全件を確認できません。120件で新規保存を停止します。復旧できるコピーを確保してから保存先を確認してください。'));
+          if(capacity.warning)monitor.append(text('p','要確認：バックアップ保存枠が少ないか、全件を確認できません。120件では通常の自動保存時に安全な整理対象がある場合だけ1件分の空きを確保します。空きを確認できない場合は保存を停止します。復旧できるコピーを確保してから保存先を確認してください。'));
         }else monitor.append(text('p','保存枠：未確認。次回の保存時に件数を確認します。'));
         if(!backup.enabled && backup.lastSuccess)monitor.append(text('p','手動バックアップの保存内容時刻 '+time(backup.lastSuccess)));
         if(backup.lastSuccessTrigger)monitor.append(text('p','保存の起動元：'+({manual:'本人の手動操作',cron:'通常Cron','cron-verification':'実Cron（初回検証の1回のみ前倒し）'}[backup.lastSuccessTrigger] || '確認待ち')));
