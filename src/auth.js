@@ -42,6 +42,22 @@ function redirect(url, cookies) {
   for (const c of cookies) headers.append("Set-Cookie", c);
   return new Response(null, { status: 303, headers });
 }
+// 一時的な遅延に余裕を持たせる。認可コードの交換は結果不明でも再送しない。
+const loginTimeoutMs = 20_000;
+async function loginResponse(send,url,options) {
+  try {
+    const response=await send(url,{...options,signal:AbortSignal.timeout(loginTimeoutMs)});
+    if(response.status>=500 || response.status===429)return null;
+    return {ok:response.ok,data:await response.json()};
+  } catch {
+    return null;
+  }
+}
+function unavailable(stage) {
+  return new Response("GitHubの"+stage+"に失敗しました。時間をおいてホームからログインし直してください。",{
+    status:503,headers:{"Content-Type":"text/plain; charset=UTF-8","Cache-Control":"no-store"}
+  });
+}
 export async function login(request, env, storage, send = fetch, purpose = "login") {
   if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
     return new Response("GitHub OAuth の設定待ちです。", { status: 503 });
@@ -75,11 +91,10 @@ export async function login(request, env, storage, send = fetch, purpose = "logi
   if (!flow || flow.expires <= Date.now() || flow.key !== await digest(state + "." + verifier))
     return new Response("認可を最初からやり直してください", {status:403});
   await storage.delete("auth:flow");
-  const exchange = await send("https://github.com/login/oauth/access_token", {
+  const exchange = await loginResponse(send, "https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { Accept: "application/json" },
     redirect: "manual",
-    signal: AbortSignal.timeout(8000),
     body: new URLSearchParams({
       client_id: env.GITHUB_CLIENT_ID,
       client_secret: env.GITHUB_CLIENT_SECRET,
@@ -88,7 +103,8 @@ export async function login(request, env, storage, send = fetch, purpose = "logi
       code_verifier: verifier,
     }),
   });
-  const grant = await exchange.json();
+  if(!exchange?.data)return unavailable("認可コード交換");
+  const grant = exchange.data;
   if (flow.purpose === "automation") {
     if (!exchange.ok) return new Response("自動登録用GitHub認可をやり直してください", {status:403});
     await storeAutomationGrant(env, storage, grant, send);
@@ -97,15 +113,15 @@ export async function login(request, env, storage, send = fetch, purpose = "logi
   const scopes = String(grant.scope || "").split(/[ ,]+/);
   if (!exchange.ok || !grant.access_token || !scopes.includes("project") || scopes.some(scope=>!["project","offline_access"].includes(scope)))
     return new Response("project 権限で再認可してください", { status: 403 });
-  const identity = await send("https://api.github.com/user", {
+  const identity = await loginResponse(send, "https://api.github.com/user", {
     headers: {
       Authorization: "Bearer " + grant.access_token,
       "User-Agent": "personal-dashboard",
     },
     redirect: "manual",
-    signal: AbortSignal.timeout(8000),
   });
-  if (!identity.ok || (await identity.json()).node_id !== ownerId)
+  if(!identity?.data)return unavailable("本人照合");
+  if (!identity.ok || identity.data.node_id !== ownerId)
     return new Response("利用者が異なります", { status: 403 });
   const session = random();
   const lifetime = Math.min(sessionSeconds, grant.expires_in ?? sessionSeconds);

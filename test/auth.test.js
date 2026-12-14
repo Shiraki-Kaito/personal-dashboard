@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { login, authorized, logout } from "../src/auth.js";
 import { ownerId } from "../src/github.js";
 const env = { GITHUB_CLIENT_ID: "test", GITHUB_CLIENT_SECRET: "fixture" };
-async function flow(nodeId, scope = "project") {
+async function flow(nodeId, scope = "project", send) {
   const data = new Map(),
     storage = {
       get: (k) => data.get(k),
@@ -24,12 +24,12 @@ async function flow(nodeId, scope = "project") {
       url.searchParams.get("state"),
     { headers: { cookie } },
   );
-  const response = await login(request, env, storage, async (url) =>
+  const response = await login(request, env, storage, send ?? (async (url) =>
     Response.json(
       url.endsWith("/user")
         ? { node_id: nodeId }
         : { scope, access_token: "fixture" },
-    ),
+    )),
   );
   return { response, storage, data };
 }
@@ -104,4 +104,22 @@ test('外部IdPでの失効・異なる本人・障害を再照合して拒否�
 test('追加認可済みでも通常ログインでき、余分なリポジトリ権限は受け入れない',async()=>{
  assert.equal((await flow(ownerId,'project offline_access')).response.status,303);
  assert.equal((await flow(ownerId,'project,repo')).response.status,403);
+});
+
+test("GitHub通信失敗は段階だけを示し再送もセッション発行もしない",async()=>{
+  for(const stage of ["認可コード交換","本人照合"]){
+    let calls=0;
+    const {response,data}=await flow(ownerId,"project",async url=>{
+      calls++;
+      if(stage==="認可コード交換")throw Error("private details");
+      return url.endsWith("/user")?new Response("private details",{status:502}):
+        Response.json({scope:"project",access_token:"fixture"});
+    });
+    assert.equal(response.status,503);
+    const message=await response.text();
+    assert.ok(message.includes(stage));
+    assert.ok(!message.includes("private details"));
+    assert.equal(data.size,0);
+    assert.equal(calls,stage==="本人照合"?2:1);
+  }
 });
