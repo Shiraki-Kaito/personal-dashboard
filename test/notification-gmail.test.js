@@ -7,6 +7,7 @@ import {
   disconnectGmailNotification,
 } from "../src/notification-gmail.js";
 import {
+  verifyAlertReceipts,
   recordMonitorSignal,
   deliverSecurityAlert,
   monitoringView,
@@ -268,5 +269,65 @@ test("期限直前だけ通知トークンを更新し、保存後は新トー�
     assert.equal((await gmailNotificationStatus(env,store)).lastRefresh,now);
     await sendGmailNotification(env,store,message,now+1,send);
     assert.deepEqual({refreshes,identities,sends},{refreshes:1,identities:1,sends:2});
+  }
+});
+
+
+import {notificationWarning} from "../src/health-summary.js";
+test("送信前の認可更新失敗は結果不明と区別し、過去分を送らない", async()=>{
+  const store=storage();
+  await connect(store,remote().send);
+  const now=Date.now()+3600000;
+  await recordMonitorSignal(store,"scheduled",now);
+  let calls=0;
+  await deliverSecurityAlert(env,store,now,{send:async()=>{calls++;throw Error("private-error")}});
+  const item=(await store.get("security:monitor")).alerts[0];
+  assert.equal(item.status,"failed");
+  assert.equal(item.failureStage,"refresh");
+  assert.equal(calls,1);
+  await connect(store,remote().send);
+  await deliverSecurityAlert(env,store,now+3600000,{send:async()=>calls++});
+  assert.equal(calls,1);
+});
+
+test("遅延到達を通知IDと検知時刻で照合。誤一致・送信済みだけ・失敗は到達にしない",async()=>{
+  for(const mode of ["match","unknown","sent","wrongId","wrongTime","wrongAccount","offline","partial","unavailable"]){
+    const store=storage(),now=Date.now();
+    await connect(store,remote().send);
+    await recordMonitorSignal(store,"scheduled",now);
+    await deliverSecurityAlert(env,store,now,{send:mode==="unknown"?async()=>{throw Error()}:remote().send});
+    const item=(await store.get("security:monitor")).alerts[0];
+    if(mode!=="unavailable")await store.put("agenda:accounts",[{id:"a",email}]);
+    await store.put("agenda:credential:a",{token:"fixture",expires:now+3600000});
+    const calls=[];
+    let page;
+    const send=async(url,options)=>{
+      calls.push(options.method);
+      if(mode==="offline")return new Response("",{status:403});
+      if(url.pathname.endsWith("/profile"))return Response.json({emailAddress:mode==="wrongAccount"?"other":email});
+      if(url.pathname.endsWith("/messages"))page=url.searchParams.get("pageToken");
+      if(url.pathname.endsWith("/messages"))return Response.json({messages:[{id:"abc"}],nextPageToken:mode==="partial"?"next":undefined});
+      return Response.json({labelIds:mode==="sent"?["SENT"]:["SENT","INBOX"],
+        snippet:"検知日時: "+new Date(now+(mode==="wrongTime"?1:0)).toISOString()+" 通知ID: "+(["wrongId","partial"].includes(mode)?crypto.randomUUID():item.id)+" private-fixture"});
+    };
+    const later=now+86400000;
+    await verifyAlertReceipts(env,store,later,send);
+    const view=await monitoringView(env,store,later);
+    const ok=["match","unknown"].includes(mode);
+    assert.equal(!!view.alerts[0].receivedAt,ok,mode);
+    assert.equal(!!notificationWarning(view,later),!ok,mode);
+    assert.ok(calls.every(method=>method==="GET"));
+    if(mode==="partial")assert.equal(view.receiptCheck.status,"limited");
+    if(mode==="wrongAccount")assert.equal(calls.length,1);
+    if(mode==="unavailable")assert.equal(calls.length,0);
+    assert.doesNotMatch(JSON.stringify(await store.get("security:monitor")),/private-fixture|gmail.com/);
+    const count=calls.length;
+    await verifyAlertReceipts(env,store,later+1,send,true);
+    assert.equal(calls.length,count);
+    if(mode==="partial"){
+      assert.doesNotMatch(JSON.stringify(view),/receiptCursor/);
+      await verifyAlertReceipts(env,store,later+60000,send,true);
+      assert.equal(page,"next");
+    }
   }
 });

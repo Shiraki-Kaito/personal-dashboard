@@ -156,6 +156,7 @@ export async function sendGmailNotification(
   message,
   now = Date.now(),
   send = fetch,
+  onStage = () => {},
 ) {
   if (!(await gmailNotificationStatus(env, storage)).connected)
     throw new Error("Notification connection unavailable");
@@ -171,6 +172,7 @@ export async function sendGmailNotification(
     throw new Error("Invalid notification envelope");
   let credential = await storage.get(credentialKey);
   if (credential.expires <= now + minute) {
+    onStage("refresh");
     // 応答喪失時は再認可。Googleがrefresh tokenを更新した可能性を無視しない。
     await storage.put(credentialKey, { ...credential, invalid: true });
     const grant = await exchange(
@@ -183,6 +185,7 @@ export async function sendGmailNotification(
       send,
     );
     if (!validGrant(grant)) throw new Error("Invalid notification grant");
+    onStage("identity");
     await identity(grant.access_token, env, send);
     credential = {
       ...credential,
@@ -195,6 +198,7 @@ export async function sendGmailNotification(
     await storage.put(credentialKey, credential);
   }
   const mime = `To: ${email}\r\nFrom: ${email}\r\nSubject: =?UTF-8?B?${encode(message.subject)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encode(message.text)}\r\n`;
+  onStage("sending");
   const response = await send(
     "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
     {
@@ -213,6 +217,7 @@ export async function sendGmailNotification(
       }),
     },
   );
+  if ([401,403,429].includes(response.status)) onStage("rejected");
   if (response.status === 401)
     await storage.put(credentialKey, { ...credential, invalid: true });
   if (!response.ok) throw new Error("Notification delivery not confirmed");

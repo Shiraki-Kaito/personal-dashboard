@@ -74,3 +74,10 @@ https://github.com/Shiraki-Kaito/personal-dashboard/actions/runs/45780291351
 - https://developers.google.com/workspace/gmail/api/guides/handle-errors （送信制限と応答の遅延）
 - https://developers.google.com/workspace/gmail/api/guides/quotas （送信100 quota units、他のクライアントと利用枠を共有。2027-04-01の料金・quota移行も運用前に再確認が必要）
 - https://developers.google.com/workspace/guides/quota-pricing （課金付きScaled Tierへ移行・請求アカウント作成は実施しない。アプリ全体の無料運用を断定しない）
+
+
+## 通知の受信照合
+
+送信用の認可には閲覧権限を追加しない。メール・予定で同じ本人アカウントが接続済みの場合だけ、既存の読み取り権限で本人照合後に固定通知の候補を検索する。検知日と受信日は異なることがある。受信箱と送信済みの両方にあるメールの抜粋で通知ID・検知日時が一致したときだけ受信確認時刻を記録する。メール本文、抜粋、メールIDは監視記録に保存しない。本人が読んだかどうかは別管理。
+
+毎時処理または「セキュリティ・障害通知」の「受信箱を照合する」から1回6通まで確認し、続きは次回に回す。未検出、抜粋不足、アーカイブ、削除、権限不足は未着の証明にならない。結果不明は再送しない。認可更新・本人確認の失敗は通知専用Gmailの接続を確認する。手動照合は1分間隔。通知履歴は7日間、最大40件。

@@ -13,7 +13,7 @@ import { backupGenerations, saveBackupNow, downloadSavedBackup } from './schedul
 import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
-import { acknowledgeAlert, recordRecovery, observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
+import { verifyAlertReceipts, acknowledgeAlert, recordRecovery, observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
 import {automationView,saveAutomation,saveSourceChoice, saveAutomationReview,stopAutomation,runTaskAutomation,continueAutomationScan} from './task-automation.js';
 import { searchNotes } from "./notes-search.js";
 import { noteDrafts } from "./note-drafts.js";
@@ -157,6 +157,7 @@ export class Dashboard extends DurableObject {
       }
       });
       await recordRecovery(this.ctx.storage,"cronStopped");
+      await verifyAlertReceipts(this.env,this.ctx.storage);
       await scheduleAlarm(this.ctx.storage);
     });
   }
@@ -401,6 +402,10 @@ export class Dashboard extends DurableObject {
         throw new InputError("会議記録の操作が不正です");
       }
       if(action==='security' && request.method==='POST') {
+        if(input.action==="verifyNotifications"){
+          await verifyAlertReceipts(this.env,storage,Date.now(),fetch,true);
+          return Response.json({checked:true});
+        }
         if(input.action==="acknowledge"){
           await acknowledgeAlert(storage,input.id);
           return Response.json({acknowledged:true});

@@ -19,8 +19,9 @@ export function notificationWarning(monitoring, now) {
     return monitoring.gmail.available ? "通知用Gmailを再接続してください" : "通知用Gmailのサーバー設定を確認してください";
   if (monitoring.cron?.overdue) return '毎時処理の完走を確認できません';
   const overdueMs = 2 * 60 * 60 * 1000; // 毎時送信の2回分
-  const unresolved = monitoring.alerts.filter(item => !item.acknowledgedAt && !item.recoveredAt && (
+  const unresolved = monitoring.alerts.filter(item => !item.receivedAt && !item.acknowledgedAt && !item.recoveredAt && (
     ["unknown", "failed"].includes(item.status) ||
+    (monitoring.gmailRequired && item.status==="accepted" && now-item.acceptedAt>=overdueMs) ||
     (item.status === "pending" && now - item.createdAt >= overdueMs)));
   return unresolved.length ? "到達を確認できない通知が" + unresolved.length + "件あります" : null;
 }

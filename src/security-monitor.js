@@ -1,3 +1,4 @@
+import {alertSubject,lookupReceipts} from "./notification-receipts.js";
 import {InputError} from "./sync.js";
 import { scheduledBackupView } from './scheduled-backup.js';
 import { backupCoverage } from './backup-coverage.js';
@@ -9,7 +10,7 @@ const minute = 60_000;
 const windowMs = 5 * minute;
 const cooldownMs = 24 * 60 * minute;
 const retentionMs = 7 * cooldownMs;
-// Gmailは更新・本人照合・送信の各8秒に、状態保存の余裕を加える。
+// Gmailは更新10秒・本人照合8秒・送信8秒に、状態保存の余裕を加える。
 const deliveryTimeoutMs = 30_000;
 const rules = {
   cronRecovered:{threshold:1,label:"毎時処理が再び完走しました。個別サービスの状態は取得状況で確認してください"},
@@ -25,6 +26,10 @@ const rules = {
 async function load(storage, now) {
   const state = await storage.get(storeKey) || {buckets:{},alerts:[]};
   state.alerts = state.alerts.filter(item => now-item.createdAt < retentionMs);
+  if(state.receiptCheck && now-state.receiptCheck.at>=retentionMs){
+    delete state.receiptCheck;
+    delete state.receiptCursor;
+  }
   return state;
 }
 export async function recordMonitorSignal(storage, kind, now = Date.now()) {
@@ -54,7 +59,7 @@ function configured(env) {
 export async function monitoringView(env,storage,now=Date.now()) {
   const state = await load(storage,now);
   const gmail=await gmailNotificationStatus(env,storage);
-  return {gmailRequired:env.SECURITY_ALERT_PROVIDER==="gmail" && env.SECURITY_ALERTS_ENABLED==="true",coverage:await backupCoverage(storage),backup:await scheduledBackupView(env,storage,now),recovery:await recoveryCheckpointView(storage,now),configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
+  return {receiptCheck:state.receiptCheck || null,gmailRequired:env.SECURITY_ALERT_PROVIDER==="gmail" && env.SECURITY_ALERTS_ENABLED==="true",coverage:await backupCoverage(storage),backup:await scheduledBackupView(env,storage,now),recovery:await recoveryCheckpointView(storage,now),configured:env.SECURITY_ALERT_PROVIDER==='gmail' ? env.SECURITY_ALERTS_ENABLED==='true' && gmail.connected : configured(env),gmail,alerts:state.alerts.map(item=>({...item,label:rules[item.kind].label})),
     limits:'5分で認証拒否20回・取得300回・サーバーエラー5回、定期処理失敗1回。同種通知は24時間に1件（暫定）。'};
 }
 export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=false,send=fetch}={}) {
@@ -70,19 +75,29 @@ export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=
   // 外部送信の直前に結果不明を保存。再起動・応答消失で無条件に再送しない。
   alert.status='unknown'; alert.attempts++; alert.lastAttempt=now;state.lastDeliveryAttempt=now;
   await storage.put(storeKey,state);
-  const deliver=message=>gmail ? sendGmailNotification(env,storage,message,now,send) : env.SECURITY_EMAIL.send(message);
+  let expired=false;
+  let stage=gmail?"preparing":"sending";
+  const deliver=message=>gmail ? sendGmailNotification(env,storage,message,now,send,value=>{
+    if(expired)throw new Error("Delivery expired");
+    stage=value;
+  }) : env.SECURITY_EMAIL.send(message);
   let timer;
   try {
     const result = await Promise.race([
       deliver({from:env.SECURITY_ALERT_FROM,to:env.SECURITY_ALERT_TO,
-        subject:'personal-dashboard: セキュリティ・障害通知',
+        subject:alertSubject,
         text:`${rules[alert.kind].label}\n検知日時: ${new Date(alert.createdAt).toISOString()}\n通知ID: ${alert.id}\n本人用サイトの接続と設定から状況を確認してください。\nこれは到達確認済みを意味しません。`}),
-      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('timeout')),deliveryTimeoutMs);}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>{expired=true;reject(new Error('timeout'));},deliveryTimeoutMs);}),
     ]);
     if (typeof result?.messageId === 'string' && result.messageId.length) {
       alert.status='accepted'; alert.acceptedAt=now;
     }
   } catch(error) {
+    // 送信前の失敗と、送信済みか判別できない通信障害を区別する。
+    if(gmail){
+      alert.failureStage=stage;
+      if(stage!=="sending")alert.status="failed";
+    }
     // 明示された受付前の制限だけ再試行する。生エラーに宛先・秘密が含まれる可能性があるため保存しない。
     if (['E_RATE_LIMIT_EXCEEDED','E_DAILY_LIMIT_EXCEEDED','E_EMAIL_SENDING_NOT_READY'].includes(error?.code)) {
       alert.status=alert.attempts<3 ? 'pending' : 'failed';
@@ -112,4 +127,31 @@ export async function recordRecovery(storage,kind,now=Date.now()){
   for(const alert of open)alert.recoveredAt=now;
   await storage.put(storeKey,state);
   await recordMonitorSignal(storage,recovered,now);
+}
+
+
+// 送信処理から独立した読み取り専用の照合。未検出・API失敗では再送しない。
+export async function verifyAlertReceipts(env,storage,now=Date.now(),send=fetch,manual=false){
+  if(env.SECURITY_ALERT_PROVIDER!=="gmail" || env.SECURITY_ALERTS_ENABLED!=="true")return;
+  const state=await load(storage,now);
+  const previous=state.receiptCheck;
+  if(previous && now-previous.at<(manual?minute:55*minute))return;
+  const alerts=state.alerts.filter(item=>!item.receivedAt && ["unknown","accepted"].includes(item.status));
+  if(!alerts.length)return;
+  let result;
+  try {
+    result=await lookupReceipts(env,storage,alerts,send,state.receiptCursor);
+  } catch {
+    result={status:"error"};
+  }
+  let matched=0;
+  for(const item of alerts){
+    if(result.ids?.has(item.id)){
+      item.receivedAt=now;
+      matched++;
+    }
+  }
+  state.receiptCursor=result.next || null;
+  state.receiptCheck={at:now,status:result.status,matched,checked:alerts.length};
+  await storage.put(storeKey,state);
 }

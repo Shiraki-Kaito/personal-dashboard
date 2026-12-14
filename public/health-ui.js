@@ -189,10 +189,32 @@ async function loadHealth() {
         monitor.append(button);
       }
 
+      const check=monitoring.receiptCheck;
+      if(check){
+        const label={checked:"照合完了",limited:"一部のみ照合 · 続きあり",unavailable:"通知先と同じアカウントをメール・予定に接続してください",error:"照合失敗 · メール接続と通信状態を確認してください"};
+        monitor.append(text("p","受信箱の照合 "+time(check.at)+" · "+label[check.status]+" · 一致 "+check.matched+" / "+check.checked+"件"));
+      }
+      if(monitoring.gmailRequired && monitoring.alerts.some(item=>!item.receivedAt && ["unknown","accepted"].includes(item.status))){
+        const verify=text("button","受信箱を照合する");
+        verify.type="button";
+        verify.onclick=async()=>{
+          verify.disabled=true;
+          try{
+            const response=await fetch("/api/security",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"verifyNotifications"})});
+            if(!response.ok)throw Error("受信箱を照合できません。再ログイン後に確認してください。");
+            await refreshHealth();
+          }catch(error){monitor.append(text("p",error.message));}
+          finally{verify.disabled=false;}
+        };
+        monitor.append(verify,text("p","通知IDと検知日時を確認します。1分以内の再照合は前回の結果を表示します。既読変更・再送は行いません。"));
+      }
+      const failures={preparing:"送信準備に失敗",refresh:"送信前の認可更新に失敗",identity:"送信前の本人照合に失敗",rejected:"Gmailが送信を拒否",sending:"送信結果不明・自動再送停止"};
       for (const item of [...monitoring.alerts].reverse()){
         const row=document.createElement("article");
         const stage=item.recoveredAt?"復旧 "+time(item.recoveredAt):["cronStopped","backupCapacity"].includes(item.kind)?"復旧未確認":"";
-        const delivery=item.recoveredAt&&item.status==="pending"?"復旧により送信停止":deliveryLabels[item.status];
+        let delivery=failures[item.failureStage] || deliveryLabels[item.status];
+        if(item.recoveredAt && item.status==="pending")delivery="復旧により送信停止";
+        if(item.receivedAt)delivery="受信箱で確認 "+time(item.receivedAt);
         row.append(text("p",[time(item.createdAt),item.label,stage,delivery,item.acknowledgedAt?"確認済み":""].filter(Boolean).join(" · ")));
         if(!item.acknowledgedAt){
           const ack=text("button","確認済みにする");
