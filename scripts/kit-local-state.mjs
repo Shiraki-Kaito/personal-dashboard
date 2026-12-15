@@ -11,6 +11,11 @@ export function assignmentKey(row) {
 // Validate the same task contract at collection and backup-restoration boundaries.
 export function validateLocalAssignment(row) {
   assignmentKey(row);
+  if (row.formatAttemptAt !== undefined && !Number.isSafeInteger(row.formatAttemptAt)) throw Error("format check time");
+  if (row.formats !== undefined || row.formatCheckedAt !== undefined) {
+    if (!Number.isSafeInteger(row.formatCheckedAt) || !Array.isArray(row.formats) || row.formats.length > 7 ||
+      row.formats.some(format => !["PDF","DOCX","PPTX","XLSX","ZIP","CSV","TXT"].includes(format))) throw Error("unverified format");
+  }
   const submitted = ["提出済", "提出済み", "Submitted"].includes(row.status);
   if (
     !kitInstant(row.deadline) ||

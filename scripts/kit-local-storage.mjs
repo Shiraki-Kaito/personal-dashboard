@@ -61,7 +61,7 @@ export function parseLocalState(text) {
             "deadline",
             "status",
             "submitted",
-            "identityReason",
+            "identityReason","formats","formatCheckedAt","formatAttemptAt",
           ].includes(k),
       )
     )
