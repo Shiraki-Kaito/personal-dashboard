@@ -22,6 +22,7 @@ export function calendarEventText(event) {
 export function createCalendarCard(event) {
   const row = document.createElement("article");
   row.className = "calendar-event";
+  if (event.colorId) row.dataset.eventColor = event.colorId;
   const title = document.createElement("h3"),
     when = document.createElement("p"),
     source = document.createElement("p");

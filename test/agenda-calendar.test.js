@@ -62,7 +62,7 @@ test("日本時間の今日から7日間を固定し、複数アカウント・�
       assert.equal(u.searchParams.get("singleEvents"), "true");
       assert.equal(u.searchParams.get("orderBy"), "startTime");
       return account === "a" && !u.searchParams.has("pageToken")
-        ? result([event("one")], { nextPageToken: "page2" })
+        ? result([event("one",{colorId:"4"})], { nextPageToken: "page2" })
         : result([event(account === "a" ? "two" : "three")]);
     },
     now,
@@ -88,6 +88,8 @@ test("日本時間の今日から7日間を固定し、複数アカウント・�
   );
   const reload = await upcomingCalendarView(memory(s.values), now);
   assert.equal(reload.events.length, 3);
+  assert.equal(reload.events.find(event => event.id === "one").colorId,"4");
+  assert.ok(calls.every(({u}) => u.searchParams.get("fields").includes("colorId")));
   const before = calls.length;
   await refreshUpcomingCalendar(
     {},

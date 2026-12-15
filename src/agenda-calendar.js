@@ -63,6 +63,7 @@ function normalizeEvent(event, email, timezone) {
     throw new AgendaError("予定の期間が不正です", "incomplete");
   return {
     id: event.id,
+    colorId: /^(?:[1-9]|10|11)$/.test(String(event.colorId)) ? String(event.colorId) : null,
     title: String(event.summary || "名称非公開").slice(0, 300),
     location: String(event.location || "").slice(0, 500),
     start,
@@ -181,7 +182,7 @@ export async function refreshUpcomingCalendar(
           maxResults: String(pageSize),
           ...(cursor ? { pageToken: cursor } : {}),
           fields:
-            "kind,timeZone,nextPageToken,items(id,status,summary,location,start,end,htmlLink,transparency)",
+            "kind,timeZone,nextPageToken,items(id,colorId,status,summary,location,start,end,htmlLink,transparency)",
         });
         if (
           result.kind !== "calendar#events" ||

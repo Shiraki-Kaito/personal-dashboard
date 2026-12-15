@@ -259,3 +259,30 @@ input:not([type="checkbox"]):not([type="radio"]),select,textarea { font-size:16p
 #taskInbox article { background:white; padding:14px; margin-block:10px; border-radius:10px; overflow-wrap:anywhere; }
 #taskInbox button, #securityMonitoring button { margin:4px; padding:8px 12px; min-height:42px; border:1px solid var(--border); color:#174f46; background:white; border-radius:9px; }
 #taskInbox input,#taskInbox select { max-width:100%; }
+
+/* 予定色は線と淡い面に使い、タイトルと時刻は濃い文字で揃える。 */
+:root { --bg:#f5f8fc; --text:#192a42; --muted:#495b71; --border:#d6e0eb; --line:#e5ebf2; --mint:#1556a8; }
+.sidebar .nav-button.active { color:#123c72; background:#dbeaff; border-color:#c5dcfc; border-radius:20px; }
+.sidebar .nav-button.active .nav-count { background:#fff; }
+.sidebar .brand-mark i,.button-primary,.save-button { background:#195da9; border-color:#195da9; }
+.button-primary:hover:not(:disabled),.save-button:hover:not(:disabled) { background:#104b8e!important; }
+.overview-tile { border-radius:18px; box-shadow:0 3px 12px #263f600a; }
+.overview-tile:hover { border-color:#90b2d7; box-shadow:0 4px 16px #264c7912; }
+.overview-tile-title { color:#162b45; }
+.overview-dialog,.detail-dialog,.settings-dialog,.progress-dialog { border-color:#cddae8; box-shadow:0 18px 65px #18365735; }
+.calendar-event { --event-color:#4285f4; }
+.calendar-event[data-event-color="1"] { --event-color:#7986cb; }
+.calendar-event[data-event-color="2"] { --event-color:#33b679; }
+.calendar-event[data-event-color="3"] { --event-color:#8e24aa; }
+.calendar-event[data-event-color="4"] { --event-color:#e67c73; }
+.calendar-event[data-event-color="5"] { --event-color:#f6bf26; }
+.calendar-event[data-event-color="6"] { --event-color:#f4511e; }
+.calendar-event[data-event-color="7"] { --event-color:#039be5; }
+.calendar-event[data-event-color="8"] { --event-color:#616161; }
+.calendar-event[data-event-color="9"] { --event-color:#3f51b5; }
+.calendar-event[data-event-color="10"] { --event-color:#0b8043; }
+.calendar-event[data-event-color="11"] { --event-color:#d50000; }
+.calendar-event,#calendarEvents .calendar-event { background:color-mix(in srgb,var(--event-color) 8%,white); border:1px solid var(--border); border-inline-start:5px solid var(--event-color); border-radius:12px; padding:14px 16px; overflow-wrap:anywhere; }
+.calendar-event-time { color:#354963; font-variant-numeric:tabular-nums; }
+.calendar-event h3 { color:#17283e; line-height:1.45; }
+@media (forced-colors:active) { .calendar-event,#calendarEvents .calendar-event { border-color:CanvasText; } }
