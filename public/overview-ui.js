@@ -1,5 +1,5 @@
 import {calendarEventText} from "./calendar-cards.js";
-import { dailyPlan, overviewSummary } from "./overview-summary.js?v=plan1";
+import { dailyPlan, overviewSummary } from "./overview-summary.js?v=mobilehome3";
 const el = id => document.getElementById(id);
 const labels = {tasks:"今日の計画",mail:"重要な案件",calendar:"これからの予定",drive:"チームの進捗"};
 const sources = {};
@@ -113,7 +113,7 @@ export function updateOverview(state) {
   for(const [key,value]of Object.entries(summary)){
     for(const element of document.querySelectorAll(`[data-count="${key}"]`))element.textContent=value.count;
     for(const element of document.querySelectorAll(`[data-lines="${key}"]`))
-      element.replaceChildren(...value.lines.map((line,index)=>{const item=node("span","overview-line",line);if(key==="drive")item.dataset.groupColor=state.drive.groups.highlighted[index].color;return item;}));
+      element.replaceChildren(...value.lines.map((line,index)=>{const item=node("span","overview-line",line);if(key==="calendar")item.dataset.eventColor=value.colors[index];if(key==="drive")item.dataset.groupColor=state.drive.groups.highlighted[index].color;return item;}));
     for(const element of document.querySelectorAll(`[data-hint="${key}"]`))element.textContent=value.hint;
   }
   const alertCount=state.alerts?.length || 0;
