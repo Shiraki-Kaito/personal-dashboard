@@ -129,8 +129,13 @@ export function validateKitEnvelope(value) {
       "startsAt",
       "deadline",
       "state",
-      "statusText",
+      "statusText","formats","formatCheckedAt",
     ]);
+    if ("formats" in row || "formatCheckedAt" in row) {
+      if (!row.identity || row.type !== "レポート課題" || !Number.isSafeInteger(row.formatCheckedAt) ||
+          row.formatCheckedAt <= 0 || !Array.isArray(row.formats) || row.formats.length > 7 ||
+          row.formats.some(format => !["PDF","DOCX","PPTX","XLSX","ZIP","CSV","TXT"].includes(format))) fail();
+    }
     if (
       row.state === "unsubmitted" &&
       !/^(未提出|Not submitted)$/i.test(row.statusText || "")

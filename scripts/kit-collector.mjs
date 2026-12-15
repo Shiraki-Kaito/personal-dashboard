@@ -78,6 +78,7 @@ export function envelopeFromMcp(
           ? "submitted"
           : "unknown",
     statusText: row.status,
+    ...(row.formatCheckedAt && row.identity && row.type === "レポート課題" ? {formats:row.formats,formatCheckedAt:row.formatCheckedAt} : {}),
   }));
   // countの一致は画面全ページを取得した証拠ではない。
   try {

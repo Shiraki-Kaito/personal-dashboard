@@ -19,7 +19,7 @@ export function kitRegistrationPreview(state, now = Date.now()) {
     const reason = !current ? "取得情報が古い、取得失敗、または復元後の確認待ちです"
       : kitDeadlineNeedsReview(row.title) ? "課題名の締切と提出受付終了の一致を確認してください"
       : !row.deadline ? "締切日時が未確定です" : null;
-    const item = { key: JSON.stringify(row.identity), course: row.course, title: row.title, deadline: row.deadline, reason };
+    const item = { key: JSON.stringify(row.identity), course: row.course, title: row.title, formats:row.formats, formatCheckedAt:row.formatCheckedAt, deadline: row.deadline, reason };
     (reason ? review : candidates).push(item);
   }
   const order = (a, b) => (Date.parse(a.deadline) || Infinity) - (Date.parse(b.deadline) || Infinity)

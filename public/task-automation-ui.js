@@ -33,6 +33,10 @@ function renderKitPreview(preview) {
     for (const row of rows) {
       const card = document.createElement("article");
       card.append(text("strong", row.title), text("p", row.course), text("p", "提出受付終了：" + date(row.deadline)));
+      const requirements = document.createElement("details");
+      requirements.append(text("summary","提出条件"),text("p","提出形式：" + (row.formats?.join("・") || "未確認")));
+      if (row.formatCheckedAt) requirements.append(text("small","形式欄の確認：" + date(row.formatCheckedAt)));
+      card.append(requirements);
       if (row.reason) card.append(text("p", row.reason));
       if (row.outsideScope) card.append(text("p", "現在の取得範囲外です。期限・タイトルは登録時の記録で、現在の提出状況は未確認です。自動完了・削除はしません。"));
       if (row.checkedAt) card.append(text("small", "最終照合：" + date(row.checkedAt)));

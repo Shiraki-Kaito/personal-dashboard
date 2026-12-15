@@ -195,7 +195,7 @@ export async function kitView(env, storage, now = Date.now()) {
       displayedIds.add(id);
       const key = JSON.stringify(identity);
       recordedKeys.add(key);
-      const item = { key, id, title: row.title, course: row.course, deadline: row.deadline,
+      const item = { key, id, title: row.title, formats:row.formats, formatCheckedAt:row.formatCheckedAt, course: row.course, deadline: row.deadline,
         registrationPhase: record.phase, checkedAt: record.lastCheckedAt || null };
       (record.phase === "confirmed" ? preview.registered : preview.recovery).push(item);
     }

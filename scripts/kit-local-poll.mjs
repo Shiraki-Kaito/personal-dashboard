@@ -7,6 +7,7 @@ import { collectKitRange, defaultKitRange } from "./kit-range.mjs";
 import { parseLocalState, saveLocalState } from "./kit-local-storage.mjs";
 import { renderLocalReport } from "./kit-local-maintenance.mjs";
 import { partitionSupplemental } from "./kit-supplemental.mjs";
+import { enrichReportFormats } from "./kit-report-formats.mjs";
 import { finishKitPoll } from "./kit-poll-result.mjs";
 
 const root = join(process.env.LOCALAPPDATA, "personal-dashboard-kit");
@@ -81,6 +82,10 @@ try {
         error: "fetch-or-verification-failed",
       };
     }
+  }
+  if (data.complete) {
+    try { await enrichReportFormats(data.assignments, previous, range, session); }
+    catch { console.error("KIT report format lookup unavailable"); }
   }
   const state = finishKitPoll(
     previous,
