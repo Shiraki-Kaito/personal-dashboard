@@ -103,7 +103,7 @@ async function loadHealth() {
     }
     const monitoring = result.monitoring;
     const deliveryLabels = {pending:"通知待ち",unknown:"送信結果不明・自動再送停止",accepted:"送信サービス受付済み・到達未確認",failed:"再試行上限・要確認"};
-    monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "外部通知は未設定です。画面内の検知記録だけを確認できます。"));
+    monitor.replaceChildren(text("summary", "セキュリティ・障害通知"),text("p",monitoring?.configured ? "通知経路は設定済みです。受信箱への到達確認とは異なります。" : "現在、外部通知を送信できません。検知記録はこの画面で確認できます。"));
     if (monitoring) {
       if (monitoring.warning) {
         monitor.querySelector("summary").textContent += " · " + monitoring.warning;
@@ -192,7 +192,7 @@ async function loadHealth() {
       const check=monitoring.receiptCheck;
       if(check){
         const label={checked:"照合完了",limited:"一部のみ照合 · 続きあり",unavailable:"通知先と同じアカウントをメール・予定に接続してください",error:"照合失敗 · メール接続と通信状態を確認してください"};
-        monitor.append(text("p","受信箱の照合 "+time(check.at)+" · "+label[check.status]+" · 一致 "+check.matched+" / "+check.checked+"件"));
+        monitor.append(text("p","受信箱の照合 "+({cron:"自動 · ",manual:"手動 · "}[check.source] || "")+time(check.at)+" · "+label[check.status]+" · 一致 "+check.matched+" / "+check.checked+"件"));
       }
       if(monitoring.gmailRequired && monitoring.alerts.some(item=>!item.receivedAt && ["unknown","accepted"].includes(item.status))){
         const verify=text("button","受信箱を照合する");
@@ -213,6 +213,8 @@ async function loadHealth() {
         const row=document.createElement("article");
         const stage=item.recoveredAt?"復旧 "+time(item.recoveredAt):["cronStopped","backupCapacity"].includes(item.kind)?"復旧未確認":"";
         let delivery=failures[item.failureStage] || deliveryLabels[item.status];
+        const reason={authentication:"Googleが更新認可を拒否",network:"通信失敗・応答不明",oauth:"Googleの認可応答エラー",other:"更新結果の検証または保存に失敗"};
+        if(item.failureStage==="refresh" && reason[item.refreshReason])delivery+="（"+reason[item.refreshReason]+"）";
         if(item.recoveredAt && item.status==="pending")delivery="復旧により送信停止";
         if(item.receivedAt)delivery="受信箱で確認 "+time(item.receivedAt);
         row.append(text("p",[time(item.createdAt),item.label,stage,delivery,item.acknowledgedAt?"確認済み":""].filter(Boolean).join(" · ")));

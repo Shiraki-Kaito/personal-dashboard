@@ -464,8 +464,10 @@ test("Worker経由で認可、並行編集、SQLite再起動後の復旧を確�
     assert.equal(drive.configured, false);
     assert.equal(drive.connected, false);
     // 定期取得の内部RPCはログイン用の公開APIを増やさずに実行できる。
-    const namespace = await app.getDurableObjectNamespace("DASHBOARD");
-    await namespace.getByName("owner").runScheduled();
+    const worker = await app.getWorker();
+    const cronResult = await worker.scheduled({cron:"0 * * * *"});
+    assert.equal(cronResult.outcome,"ok");
+    assert.equal((await request("/api/runNotifications", {})).status, 404);
     const scheduled = await (await request("/api/drive")).json();
     assert.ok(scheduled.automatic.lastTriggeredAt);
     assert.ok(scheduled.automatic.error);

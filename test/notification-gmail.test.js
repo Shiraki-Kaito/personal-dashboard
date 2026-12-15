@@ -284,6 +284,7 @@ test("送信前の認可更新失敗は結果不明と区別し、過去分を�
   const item=(await store.get("security:monitor")).alerts[0];
   assert.equal(item.status,"failed");
   assert.equal(item.failureStage,"refresh");
+  assert.equal(item.refreshReason,"network");
   assert.equal(calls,1);
   await connect(store,remote().send);
   await deliverSecurityAlert(env,store,now+3600000,{send:async()=>calls++});
@@ -313,6 +314,7 @@ test("遅延到達を通知IDと検知時刻で照合。誤一致・送信済み
     const later=now+86400000;
     await verifyAlertReceipts(env,store,later,send);
     const view=await monitoringView(env,store,later);
+    assert.equal(view.receiptCheck.source,"cron");
     const ok=["match","unknown"].includes(mode);
     assert.equal(!!view.alerts[0].receivedAt,ok,mode);
     assert.equal(!!notificationWarning(view,later),!ok,mode);
@@ -328,6 +330,25 @@ test("遅延到達を通知IDと検知時刻で照合。誤一致・送信済み
       assert.doesNotMatch(JSON.stringify(view),/receiptCursor/);
       await verifyAlertReceipts(env,store,later+60000,send,true);
       assert.equal(page,"next");
+      assert.equal((await monitoringView(env,store,later+60000)).receiptCheck.source,"manual");
     }
   }
+});
+
+test("更新認可の拒否は通信失敗と区別し、再接続まで停止する",async()=>{
+  const store=storage();
+  await connect(store,remote().send);
+  const now=Date.now()+3600000;
+  await recordMonitorSignal(store,"scheduled",now);
+  let calls=0;
+  const send=async()=>{
+    calls++;
+    return Response.json({error:"invalid_grant",error_description:"private-fixture"},{status:400});
+  };
+  await deliverSecurityAlert(env,store,now,{send});
+  const view=await monitoringView(env,store,now);
+  assert.equal(view.alerts[0].refreshReason,"authentication");
+  assert.equal(view.gmail.connected,false);
+  assert.doesNotMatch(JSON.stringify(view),/private-fixture/);
+  assert.equal(calls,1);
 });

@@ -96,6 +96,11 @@ export async function deliverSecurityAlert(env,storage,now=Date.now(),{onlyTest=
     // 送信前の失敗と、送信済みか判別できない通信障害を区別する。
     if(gmail){
       alert.failureStage=stage;
+      // OAuthの生応答や例外文は保存しない。
+      if(stage==="refresh"){
+        alert.refreshReason=["authentication","network","oauth"].includes(error?.code)
+          ? error.code : "other";
+      }
       if(stage!=="sending")alert.status="failed";
     }
     // 明示された受付前の制限だけ再試行する。生エラーに宛先・秘密が含まれる可能性があるため保存しない。
@@ -152,6 +157,6 @@ export async function verifyAlertReceipts(env,storage,now=Date.now(),send=fetch,
     }
   }
   state.receiptCursor=result.next || null;
-  state.receiptCheck={at:now,status:result.status,matched,checked:alerts.length};
+  state.receiptCheck={at:now,source:manual?"manual":"cron",status:result.status,matched,checked:alerts.length};
   await storage.put(storeKey,state);
 }

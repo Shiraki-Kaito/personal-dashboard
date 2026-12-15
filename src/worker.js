@@ -74,7 +74,10 @@ import {
 
 export default {
   async scheduled(_event, env, ctx) {
-    if (env.SECURITY_LOCKDOWN !== "true") ctx.waitUntil(env.DASHBOARD.getByName("owner").runScheduled());
+    if (env.SECURITY_LOCKDOWN === "true") return;
+    // 取得処理が失敗しても、通知には独立した呼び出しと通信枠を使う。
+    const owner = () => env.DASHBOARD.getByName("owner");
+    ctx.waitUntil(owner().runScheduled().finally(() => owner().runNotifications()));
   },
   async fetch(request, env) {
     if (env.SECURITY_LOCKDOWN === "true") return new Response("一時停止中", {status:503,headers:{"Cache-Control":"no-store"}});
@@ -151,14 +154,22 @@ export class Dashboard extends DurableObject {
           try {
             await runRecoveryMaintenance(this.env, this.ctx.storage);
           } catch { await recordMonitorSignal(this.ctx.storage, "scheduled"); }
-          await deliverSecurityAlert(this.env, this.ctx.storage);
         }
         finally { await scheduleAlarm(this.ctx.storage); }
       }
       });
       await recordRecovery(this.ctx.storage,"cronStopped");
-      await verifyAlertReceipts(this.env,this.ctx.storage);
       await scheduleAlarm(this.ctx.storage);
+    });
+  }
+  runNotifications() {
+    if (this.env.SECURITY_LOCKDOWN === "true") return Promise.resolve();
+    return this.serialize(async () => {
+      try {
+        await deliverSecurityAlert(this.env, this.ctx.storage);
+      } finally {
+        await verifyAlertReceipts(this.env, this.ctx.storage);
+      }
     });
   }
   alarm() {
