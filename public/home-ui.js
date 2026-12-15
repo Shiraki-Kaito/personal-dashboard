@@ -5,7 +5,7 @@ import { createCalendarCard } from "./calendar-cards.js";
 import { openTimingEditor } from "./timing-editor.js?v=cleanup1";
 import { sessionFetch as fetch } from "./session-connection.js";
 import { confirmDiscard } from "./confirm.js";
-import { updateOverview } from "./overview-ui.js?v=plan1";
+import { updateOverview } from "./overview-ui.js?v=today1";
 const el = (id) => document.getElementById(id);
 const pollMs = 60000;
 const visibleTimingCount = 3;
@@ -14,7 +14,6 @@ let state = null,
   busy = false,
   reloadAfterBusy = false,
   driveBusy = false,
-  category = "priority",
   taskSignature = "",
   driveSignature = "",
   agendaSignature = "",
@@ -57,15 +56,12 @@ function sourceLink(url) {
   return link;
 }
 function renderTasks() {
-  const tasks = state.tasks.filter((task) => task.category === category);
+  const tasks = state.tasks;
   document.querySelector(".home-tasks-card").dataset.empty = String(!tasks.length);
   const githubFresh = state.sources.length && state.sources.every(source => !source.stale);
-  el("homeHeading").textContent = tasks.length ? "要確認タスク"
-    : !githubFresh ? "タスクの取得状況を確認してください"
-    : category === "priority" ? "要確認タスクはありません"
-    : category === "done" ? "完了タスクはありません" : "その他のタスクはありません";
+  el("homeHeading").textContent = "今日のタスク";
   const signature = JSON.stringify([
-    category,
+    githubFresh,
     state.complete,
     state.alerts,
     tasks.map(({ lastSuccess, ...task }) => task),
@@ -145,13 +141,8 @@ function renderTasks() {
   if (!rows.length)
     rows.push(
       empty(
-        category === "priority"
-          ? "要確認のタスクはありません"
-          : category === "done"
-            ? "完了タスクはありません"
-            : "その他のタスクはありません",
-        state.sources.length && state.sources.every(source => !source.stale)
-          ? "全タスクは「その他」「完了」から確認できます。"
+        "タスクはありません",
+        githubFresh ? "登録したタスクがここに表示されます。"
           : "取得が未完了または古い情報です。上の警告と取得時刻を確認してください。",
       ),
     );
@@ -383,10 +374,6 @@ function renderCalendar() {
 }
 function render() {
   if (!state) return;
-  for (const key of ["priority", "other", "done"]) {
-    el("home" + key[0].toUpperCase() + key.slice(1) + "Count").textContent =
-      state.counts[key];
-  }
   el("homeDriveCount").textContent = state.counts.drive;
   el("navHomeCount").textContent =
     state.counts.priority +
@@ -488,23 +475,6 @@ async function load(refresh = false) {
     if (reloadAfterBusy) { reloadAfterBusy = false; void load(false); }
   }
 }
-for (const [id, value] of [
-  ["homePriorityTab", "priority"],
-  ["homeOtherTab", "other"],
-  ["homeDoneTab", "done"],
-])
-  el(id).onclick = () => {
-    category = value;
-    for (const [tab, mode] of [
-      ["homePriorityTab", "priority"],
-      ["homeOtherTab", "other"],
-      ["homeDoneTab", "done"],
-    ]) {
-      el(tab).classList.toggle("selected", mode === category);
-      el(tab).setAttribute("aria-pressed", String(mode === category));
-    }
-    renderTasks();
-  };
 el("homeRefresh").onclick = () => load(true);
 el("homeOpenDrive").onclick = () => showPanel("drive");
 el("homeOpenCalendar").onclick = () => showPanel("agenda");

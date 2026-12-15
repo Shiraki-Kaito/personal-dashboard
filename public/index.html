@@ -20,7 +20,7 @@
     <script type="module" src="/drive-ui.js?v=compact1"></script>
     <script type="module" src="/progress-reports-ui.js?v=1"></script>
     <script type="module" src="/motion-ui.js?v=confirm1"></script>
-    <script type="module" src="/home-ui.js?v=plan1"></script>
+    <script type="module" src="/home-ui.js?v=today1"></script>
     <script type="module" src="/backup-ui.js?v=recovery5"></script>
     <script type="module" src="/task-automation-ui.js?v=kit2"></script>
     <script type="module" src="/agenda-ui.js?v=compact1"></script>
@@ -159,9 +159,9 @@
           <div class="panel-heading">
             <div>
               <p class="section-kicker">TASKS</p>
-              <h2 id="homeHeading" tabindex="-1">要確認タスク</h2>
+              <h2 id="homeHeading" tabindex="-1">今日のタスク</h2>
               <p class="eyebrow">
-                同期の保留、期限超過、今日の期限をまとめて確認
+                期限・進行状況
               </p>
             </div>
             <button
@@ -171,20 +171,6 @@
             >
               ↻
             </button>
-          </div>
-          <section id="dailyPlan" aria-label="今日の計画"></section>
-          <div class="panel-toolbar">
-            <div class="segmented" aria-label="タスクの分類">
-              <button id="homePriorityTab" class="selected" aria-pressed="true">
-                要確認 <span id="homePriorityCount">—</span>
-              </button>
-              <button id="homeOtherTab" aria-pressed="false">
-                その他 <span id="homeOtherCount">—</span>
-              </button>
-              <button id="homeDoneTab" aria-pressed="false">
-                完了 <span id="homeDoneCount">—</span>
-              </button>
-            </div>
           </div>
           <div
             id="homeTasks"
