@@ -226,3 +226,20 @@ export async function sendGmailNotification(
     throw new Error("Notification delivery not confirmed");
   return { messageId: result.id };
 }
+
+// Googleの応答本文や認可URLを画面に出さず、アプリ内で定義した理由だけを返す。
+export function notificationAuthorizationError(error, method) {
+  const reasons = {
+    authentication: "認可コードを交換できませんでした。ダッシュボードから認可を開始してください。",
+    network: "Googleとの通信に失敗しました。通信が安定してから再度お試しください。",
+    oauth: "Googleが認可コードの交換を受け付けませんでした。通知用OAuthの設定確認が必要です。"
+  };
+  const message = error instanceof InputError ? error.message :
+    Object.hasOwn(reasons, error?.code) ? reasons[error.code] : "通知用Google認可の処理に失敗しました。";
+  const headers = {"Cache-Control":"no-store"};
+  if (method === "GET") {
+    headers["Content-Type"] = "text/plain; charset=utf-8";
+    return new Response(message, {status:409, headers});
+  }
+  return Response.json({error:message}, {status:409, headers});
+}

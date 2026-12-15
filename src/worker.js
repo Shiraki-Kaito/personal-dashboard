@@ -10,7 +10,7 @@ import { backupDriveConnect, disconnectBackupDrive } from './backup-drive-auth.j
 import { importKit } from './kit-ingest.js';
 import { createBackupFolder } from './backup-drive.js';
 import { backupGenerations, saveBackupNow, downloadSavedBackup } from './scheduled-backup.js';
-import { gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
+import { notificationAuthorizationError, gmailNotificationConnect, disconnectGmailNotification } from "./notification-gmail.js";
 import { disconnectAutomation } from "./automation-connection.js";
 import { readRequestJson, allowRequest, recordSecurityEvent, allowLoginRequest, pruneSecurityState } from "./request-security.js";
 import { verifyAlertReceipts, acknowledgeAlert, recordRecovery, observeResponse, recordMonitorSignal, deliverSecurityAlert, monitoringView } from "./security-monitor.js";
@@ -298,7 +298,7 @@ export class Dashboard extends DurableObject {
       (request.method==='GET' && pathname==='/auth/google/callback' &&
         (await storage.get('security:gmailFlow'))?.state===searchParams.get('state'))) {
       try {return await gmailNotificationConnect(request,this.env,storage,session);}
-      catch {return Response.json({error:'通知用Google認可を完了できませんでした。通知先と同じアカウント・サーバー設定を確認して再認可してください'},{status:409});}
+      catch (error) {return notificationAuthorizationError(error, request.method);}
     }
     if (request.method === "POST" && pathname === "/auth/logout")
       return logout(storage);

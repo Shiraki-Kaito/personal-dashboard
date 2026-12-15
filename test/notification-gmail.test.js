@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   gmailNotificationConnect,
   gmailNotificationStatus,
+  notificationAuthorizationError,
   sendGmailNotification,
   disconnectGmailNotification,
 } from "../src/notification-gmail.js";
@@ -351,4 +352,15 @@ test("更新認可の拒否は通信失敗と区別し、再接続まで停止�
   assert.equal(view.gmail.connected,false);
   assert.doesNotMatch(JSON.stringify(view),/private-fixture/);
   assert.equal(calls,1);
+});
+
+test("スマホの認可エラーはUTF-8で表示し、設定APIはJSONを返す",async()=>{
+  const failure=Object.assign(new Error("private-fixture"),{code:"network"});
+  const page=notificationAuthorizationError(failure,"GET");
+  assert.match(page.headers.get("Content-Type"),/text\/plain; charset=utf-8/);
+  assert.equal(page.status,409);
+  const message=await page.text();
+  assert.match(message,/Googleとの通信/);
+  assert.doesNotMatch(message,/private-fixture/);
+  assert.deepEqual(await notificationAuthorizationError(failure,"POST").json(),{error:message});
 });
